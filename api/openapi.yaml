@@ -3,10 +3,10 @@ info:
   title: oops
   version: 1.0.0
   description: >-
-    Error tracking in one binary. A program reports the errors it runs into (`/v1/reports`, which the
-    SDKs in `sdk/` call), a release's CI says what it built and uploads what makes that build's stacks
-    readable (`/v1/builds`, `/v1/symbols`), and a person reads the issues in the dashboard or with the
-    `oops` command line (`/api`).
+    Single-binary crash reporting and error tracking server. A program reports the errors it runs
+    into (`/v1/reports`, which the SDKs in `sdk/` call), a release's CI says what it built and
+    uploads what makes that build's stacks readable (`/v1/builds`, `/v1/symbols`), and a person
+    reads the issues in the dashboard or with the `oops` command line (`/api`).
 
 
     One installation is one project. The owner key signs in to the dashboard and nothing else; a
@@ -566,7 +566,7 @@ components:
           minLength: 1
           maxLength: 100
           description: The error's type, as the code names it.
-          examples: [SignInRequired]
+          examples: [PaymentDeclined]
         message:
           type: string
           maxLength: 500
@@ -575,7 +575,7 @@ components:
           type: string
           maxLength: 200
           description: The part of the program that ran into it, and what it was doing.
-          examples: ["player: Couldn’t play"]
+          examples: ["checkout: paying"]
         stack:
           type: string
           maxLength: 16000

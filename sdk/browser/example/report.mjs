@@ -2,7 +2,7 @@
 // the server's own tests run, under Node, to see the SDK's report arrive.
 import { oops } from "../dist/index.js"
 
-const jar = oops({ server: process.argv[2], version: "2.0.0", build: "def5678" })
+const tracker = oops({ server: process.argv[2], version: "2.0.0", build: "def5678" })
 
 function addToBasket(item) {
   return item.price.amount
@@ -11,7 +11,7 @@ function addToBasket(item) {
 try {
   addToBasket({})
 } catch (error) {
-  jar.report(error, "basket: adding")
-  jar.report(error, "basket: adding")
+  tracker.report(error, "basket: adding")
+  tracker.report(error, "basket: adding")
 }
-await jar.close()
+await tracker.close()

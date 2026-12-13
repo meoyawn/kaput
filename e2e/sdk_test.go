@@ -66,7 +66,7 @@ func TestBrowserSDK(t *testing.T) {
 	// Server runtimes override platform, source, system and handled via the same SDK.
 	s.example("../sdk/browser", "node", "--input-type=module", "-e", `
 		import { oops } from "./dist/index.js"
-		const jar = oops({
+		const tracker = oops({
 			server: process.argv[1],
 			source: "backend",
 			platform: "linux",
@@ -75,8 +75,8 @@ func TestBrowserSDK(t *testing.T) {
 			system: "Node",
 			uncaught: false,
 		})
-		jar.report(new RangeError("pool exhausted"), "POST /sync", { handled: false })
-		await jar.close()
+		tracker.report(new RangeError("pool exhausted"), "POST /sync", { handled: false })
+		await tracker.close()
 	`)
 	backend := read[[]issue](s, "/api/issues?source=backend")
 	expect(t, "backend issue", len(backend), 1)

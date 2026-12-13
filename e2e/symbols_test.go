@@ -11,10 +11,10 @@ func TestSourceMaps(t *testing.T) {
 	t.Parallel()
 	s := newServer(t)
 	ci := s.newKey("release workflow", "upload")
-	sources := []string{"package:shop/errors.dart", "package:shop/youtube.dart", "package:shop/player.dart"}
+	sources := []string{"package:shop/errors.dart", "package:shop/payments.dart", "package:shop/checkout.dart"}
 	// dart2js shortens names, and says in its map what each stood for.
 	dart2js := object{"x_org_dartlang_dart2js": object{"minified_names": object{"global": "a3X,0", "instance": "yK,1"}}}
-	names := []string{"SignInRequired", "playerInfo"}
+	names := []string{"PaymentDeclined", "charge"}
 
 	first := writeSourceMap(t, "main.dart.aaa111.js.map", sources, names, dart2js, []mapping{
 		{line: 5343, column: 20, source: 0, sourceLine: 11, sourceColumn: 4, name: -1},
@@ -35,7 +35,7 @@ func TestSourceMaps(t *testing.T) {
 	// Firefox and Safari print a frame as function@file:line:column.
 	sent := s.do("", http.MethodPost, "/v1/reports", http.Header{"User-Agent": {chrome}}, object{
 		"platform": "web", "version": "1.0.0", "build": "8f3c2d1", "errors": []object{{
-			"type": "minified:a3X", "place": "player: source failed after 450ms",
+			"type": "minified:a3X", "place": "checkout: paying failed after 450ms",
 			"stack": "z@https://shop.test/main.dart.aaa111.js:5344:29\n" +
 				"b15/$async$yK<@https://shop.test/main.dart.aaa111.js:106684:16\n" +
 				"h/s@https://shop.test/main.dart.aaa111.js:6901:64",
@@ -45,14 +45,14 @@ func TestSourceMaps(t *testing.T) {
 
 	issues := read[[]issue](s, "/api/issues")
 	expect(t, "issues", len(issues), 1)
-	expect(t, "the type's own name", issues[0].Type, "SignInRequired")
+	expect(t, "the type's own name", issues[0].Type, "PaymentDeclined")
 	// Named by where it is in the repository, as the build's root says.
 	expect(t, "top frame", issues[0].Top, "lib/errors.dart:12")
 	one := read[detail](s, "/api/issues/"+itoa(issues[0].ID))
 	frames := one.Reports[0].Frames
 	expect(t, "thrower", frames[0], frame{File: "lib/errors.dart", Line: 12, Column: 5, Resolved: true})
 	expect(t, "caller", frames[1], frame{
-		Function: "playerInfo", File: "lib/youtube.dart", Line: 1279, Column: 7, Resolved: true,
+		Function: "charge", File: "lib/payments.dart", Line: 1279, Column: 7, Resolved: true,
 	})
 	expect(t, "nothing maps it", frames[2].Resolved, false)
 	expect(t, "browser", one.Reports[0].System, "Chrome on macOS")
@@ -66,7 +66,7 @@ func TestSourceMaps(t *testing.T) {
 	s.run(s.as(ci), "build", "9a0b1c2", "--platform", "web", "--version", "1.0.1",
 		"--root", "package:shop/=lib/", second)
 	s.report(object{"platform": "web", "version": "1.0.1", "build": "9a0b1c2", "errors": []object{{
-		"type": "minified:a3X", "place": "stream: fetching failed",
+		"type": "minified:a3X", "place": "checkout: retry failed",
 		"stack": "Error\n    at z (https://shop.test/main.dart.bbb222.js:5401:29)\n" +
 			"    at b20.$async$yK (https://shop.test/main.dart.bbb222.js:107001:16)",
 	}}})
@@ -76,14 +76,14 @@ func TestSourceMaps(t *testing.T) {
 
 	// WebAssembly frames carry the function's name and an address in the module.
 	s.report(object{"platform": "web", "version": "1.0.0", "build": "8f3c2d1", "errors": []object{{
-		"type": "CaptionsRefused",
-		"stack": "    at M.Player.open (https://shop.test/main.dart.ccc333.wasm:wasm-function[1470]:0x17a33d)\n" +
+		"type": "ReceiptUnavailable",
+		"stack": "    at M.Checkout.submit (https://shop.test/main.dart.ccc333.wasm:wasm-function[1470]:0x17a33d)\n" +
 			"    at M.closure wrapper at org-dartlang-sdk:///dart-sdk/lib/async/future_impl.dart:815:42 trampoline " +
 			"(https://shop.test/main.dart.ccc333.wasm:wasm-function[1517]:0x17b2e6)",
 	}}})
-	captions := read[[]issue](s, "/api/issues?q=CaptionsRefused")
-	expect(t, "wasm issue", len(captions), 1)
-	expect(t, "wasm top", captions[0].Top, "M.Player.open (lib/player.dart:88)")
+	receipts := read[[]issue](s, "/api/issues?q=ReceiptUnavailable")
+	expect(t, "wasm issue", len(receipts), 1)
+	expect(t, "wasm top", receipts[0].Top, "M.Checkout.submit (lib/checkout.dart:88)")
 
 	// A build with no map stays as it was sent, under an issue of its own kind.
 	s.report(object{"platform": "web", "errors": []object{{

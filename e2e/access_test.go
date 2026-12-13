@@ -72,7 +72,7 @@ func TestCommandLine(t *testing.T) {
 	t.Parallel()
 	s := newServer(t)
 	s.report(object{"platform": "ios", "version": "1.0.0", "system": "iOS 19.2", "errors": []object{{
-		"type": "SignInRequired", "message": "YouTube wants an account", "place": "player: source failed",
+		"type": "PaymentDeclined", "message": "Card issuer refused authorization", "place": "checkout: paying",
 		"stack": dart("1279"), "handled": false,
 	}}})
 
@@ -115,16 +115,16 @@ func TestCommandLine(t *testing.T) {
 		http.StatusNotFound)
 
 	listed := s.run(nil, "issues")
-	expectContains(t, "issues", listed, "SignInRequired: YouTube wants an account")
-	expectContains(t, "issues", listed, "YouTube._playerInfo (package:shop/youtube.dart:1279)")
+	expectContains(t, "issues", listed, "PaymentDeclined: Card issuer refused authorization")
+	expectContains(t, "issues", listed, "Payments._charge (package:shop/payments.dart:1279)")
 	shown := s.run(nil, "show", "1")
-	expectContains(t, "show", shown, "#1  SignInRequired: YouTube wants an account  (open)")
+	expectContains(t, "show", shown, "#1  PaymentDeclined: Card issuer refused authorization  (open)")
 	expectContains(t, "show", shown, "ios, iOS 19.2, 1.0.0, uncaught")
-	expectContains(t, "show", shown, "Player.open  package:shop/player.dart:88")
+	expectContains(t, "show", shown, "Checkout.submit  package:shop/checkout.dart:88")
 	expectContains(t, "fix", s.run(nil, "fix", "1"), "#1 is fixed")
 	expectContains(t, "nothing open", s.run(nil, "issues"), "No issues.")
 	expectContains(t, "fixed ones", s.run(nil, "issues", "--state", "fixed", "--json"), `"fixedIn":"1.0.0"`)
-	expectContains(t, "sql", s.run(nil, "sql", "SELECT type, count FROM issues"), "SignInRequired  1")
+	expectContains(t, "sql", s.run(nil, "sql", "SELECT type, count FROM issues"), "PaymentDeclined  1")
 	if output, err := s.command(nil, "sql", "DELETE FROM issues").CombinedOutput(); err == nil {
 		t.Fatalf("SQL wrote: %s", output)
 	}

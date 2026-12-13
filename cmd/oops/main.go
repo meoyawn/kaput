@@ -1,4 +1,4 @@
-// Command oops is error tracking in one binary: the server, and the command line that reads it.
+// Command oops is a single-binary crash reporting and error tracking server and CLI.
 package main
 
 import (
@@ -27,7 +27,7 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
-const usage = `oops is error tracking in one binary.
+const usage = `oops is a single-binary crash reporting and error tracking server.
 
 On the server:
   oops serve   --data DIR --base URL [--listen ADDR] [--trust-proxy]

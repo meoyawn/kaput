@@ -6,9 +6,9 @@ import (
 	"testing"
 )
 
-const dartStack = `#0      YouTube._playerInfo (package:shop/youtube.dart:%LINE%:15)
+const dartStack = `#0      Payments._charge (package:shop/payments.dart:%LINE%:15)
 <asynchronous suspension>
-#1      Player.open (package:shop/player.dart:88:7)
+#1      Checkout.submit (package:shop/checkout.dart:88:7)
 #2      _rootRun (dart:async/zone.dart:1399:13)`
 
 func dart(line string) string { return strings.ReplaceAll(dartStack, "%LINE%", line) }
@@ -21,32 +21,32 @@ func TestIssues(t *testing.T) {
 
 	s.report(object{"platform": "ios", "version": "1.0.0", "system": "iOS 19.2", "errors": []object{
 		{
-			"type": "SignInRequired", "message": "YouTube wants an account", "place": "player: source failed after 446ms",
-			"stack": dart("1279"), "count": 3,
+			"type": "PaymentDeclined", "message": "Card issuer refused authorization",
+			"place": "checkout: paying failed after 446ms", "stack": dart("1279"), "count": 3,
 		},
-		{"type": "NotAFeed", "place": "rss: feed failed after 171ms"},
+		{"type": "InvalidCoupon", "place": "cart: coupon failed after 171ms"},
 	}})
 	// The next version moved the line, and it happened elsewhere in the app: still the same fault.
 	s.report(object{"platform": "macos", "version": "1.0.1", "errors": []object{
-		{"type": "SignInRequired", "place": "stream: fetching failed", "stack": dart("1301"), "handled": false},
+		{"type": "PaymentDeclined", "place": "checkout: retry failed", "stack": dart("1301"), "handled": false},
 	}})
 	// No stack: the place tells faults apart, whatever its numbers.
 	s.report(object{"platform": "android", "version": "1.0.1", "errors": []object{
-		{"type": "NotAFeed", "place": "rss: feed failed after 75ms"},
+		{"type": "InvalidCoupon", "place": "cart: coupon failed after 75ms"},
 	}})
 
 	issues := read[[]issue](s, "/api/issues?state=open")
 	expect(t, "issues", len(issues), 2)
-	signIn := issues[1]
-	if issues[0].Type == "SignInRequired" {
-		signIn = issues[0]
+	declined := issues[1]
+	if issues[0].Type == "PaymentDeclined" {
+		declined = issues[0]
 	}
-	expect(t, "times", signIn.Count, 4)
-	expect(t, "top frame", signIn.Top, "YouTube._playerInfo (package:shop/youtube.dart:1301)")
-	expect(t, "first version", signIn.FirstVersion, "1.0.0")
-	expect(t, "last version", signIn.LastVersion, "1.0.1")
+	expect(t, "times", declined.Count, 4)
+	expect(t, "top frame", declined.Top, "Payments._charge (package:shop/payments.dart:1301)")
+	expect(t, "first version", declined.FirstVersion, "1.0.0")
+	expect(t, "last version", declined.LastVersion, "1.0.1")
 
-	one := read[detail](s, "/api/issues/"+itoa(signIn.ID))
+	one := read[detail](s, "/api/issues/"+itoa(declined.ID))
 	expect(t, "reports", len(one.Reports), 2)
 	expect(t, "newest first", one.Reports[0].Platform, "macos")
 	expect(t, "uncaught", one.Reports[0].Handled, false)
@@ -54,37 +54,37 @@ func TestIssues(t *testing.T) {
 	expect(t, "system", one.Reports[1].System, "iOS 19.2")
 	expect(t, "frames", len(one.Reports[0].Frames), 3)
 	expect(t, "frame", one.Reports[0].Frames[1],
-		frame{Function: "Player.open", File: "package:shop/player.dart", Line: 88, Column: 7})
+		frame{Function: "Checkout.submit", File: "package:shop/checkout.dart", Line: 88, Column: 7})
 	expect(t, "platforms", len(one.Platforms), 2)
 
 	expect(t, "ios only", len(read[[]issue](s, "/api/issues?platform=ios")), 2)
 	expect(t, "android only", len(read[[]issue](s, "/api/issues?platform=android")), 1)
-	expect(t, "search", len(read[[]issue](s, "/api/issues?q=playerInfo")), 1)
+	expect(t, "search", len(read[[]issue](s, "/api/issues?q=charge")), 1)
 
-	path := "/api/issues/" + itoa(signIn.ID) + "/state"
+	path := "/api/issues/" + itoa(declined.ID) + "/state"
 	expect(t, "fix", s.do(s.owner, http.MethodPost, path, nil, object{"state": "fixed"}).status, http.StatusNoContent)
-	expect(t, "fixed in", read[detail](s, "/api/issues/"+itoa(signIn.ID)).FixedIn, "1.0.1")
+	expect(t, "fixed in", read[detail](s, "/api/issues/"+itoa(declined.ID)).FixedIn, "1.0.1")
 
 	// People still on the fixed version and older ones keep running into it.
 	again := func(version, line string) {
 		s.report(object{"platform": "ios", "version": version, "errors": []object{
-			{"type": "SignInRequired", "stack": dart(line)},
+			{"type": "PaymentDeclined", "stack": dart(line)},
 		}})
 	}
 	again("1.0.1", "1301")
-	expect(t, "stays fixed", read[detail](s, "/api/issues/"+itoa(signIn.ID)).State, "fixed")
+	expect(t, "stays fixed", read[detail](s, "/api/issues/"+itoa(declined.ID)).State, "fixed")
 	expect(t, "out of the open ones", len(read[[]issue](s, "/api/issues?state=open")), 1)
 
 	again("1.1.0", "1310")
-	expect(t, "a newer version reopens it", read[detail](s, "/api/issues/"+itoa(signIn.ID)).State, "open")
+	expect(t, "a newer version reopens it", read[detail](s, "/api/issues/"+itoa(declined.ID)).State, "open")
 
 	expect(t, "ignore", s.do(s.owner, http.MethodPost, path, nil, object{"state": "ignored"}).status,
 		http.StatusNoContent)
 	again("2.0.0", "1")
-	expect(t, "stays ignored", read[detail](s, "/api/issues/"+itoa(signIn.ID)).State, "ignored")
+	expect(t, "stays ignored", read[detail](s, "/api/issues/"+itoa(declined.ID)).State, "ignored")
 }
 
-// Closing an issue for a lagging install base (such as TestFlight or Android) uses the newest
+// Closing an issue for a lagging install base (such as mobile clients) uses the newest
 // version known across builds and issues, ignores lagging/unversioned reports, and still reopens
 // when a newer patch or release hits the fault.
 func TestFixedLaggingInstalls(t *testing.T) {
@@ -96,15 +96,15 @@ func TestFixedLaggingInstalls(t *testing.T) {
 	// CI has already shipped 0.3.6 even though this issue was only reported on 0.3.0.
 	s.run(s.as(ci), "build", "web-036", "--platform", "web", "--version", "0.3.6", "--revision", "abc036")
 	s.report(object{"platform": "web", "version": "0.3.0", "errors": []object{
-		{"type": "InnertubeError", "place": "youtube: channel failed", "stack": dart("42")},
+		{"type": "GatewayTimeout", "place": "payments: gateway failed", "stack": dart("42")},
 	}})
 	// A newer version reports, then an older lagging Android install reports after it:
 	// lastVersion must stay monotonic and not downgrade to 0.3.3.
 	s.report(object{"platform": "ios", "version": "0.3.5", "errors": []object{
-		{"type": "InnertubeError", "place": "youtube: channel failed", "stack": dart("42")},
+		{"type": "GatewayTimeout", "place": "payments: gateway failed", "stack": dart("42")},
 	}})
 	s.report(object{"platform": "android", "version": "0.3.3", "errors": []object{
-		{"type": "InnertubeError", "place": "youtube: channel failed", "stack": dart("42")},
+		{"type": "GatewayTimeout", "place": "payments: gateway failed", "stack": dart("42")},
 	}})
 	expect(t, "monotonic last version", read[detail](s, "/api/issues/1").LastVersion, "0.3.5")
 
@@ -119,16 +119,16 @@ func TestFixedLaggingInstalls(t *testing.T) {
 		{"platform": "ios", "version": "0.3.6"},
 		{"platform": "ios", "version": ""},
 	} {
-		report["errors"] = []object{{"type": "InnertubeError", "stack": dart("42")}}
+		report["errors"] = []object{{"type": "GatewayTimeout", "stack": dart("42")}}
 		s.report(report)
 		expect(t, "stays fixed", read[detail](s, "/api/issues/1").State, "fixed")
 	}
 
-	// A Shorebird patch over 0.3.6 is newer than 0.3.6 and reopens the issue.
+	// A patch over 0.3.6 is newer than 0.3.6 and reopens the issue.
 	s.run(s.as(ci), "build", "ios-0.3.6-patch1", "--platform", "ios", "--version", "0.3.6", "--patch", "1",
 		"--revision", "def036p1")
 	s.report(object{"platform": "ios", "version": "0.3.6", "build": "ios-0.3.6-patch1", "errors": []object{
-		{"type": "InnertubeError", "stack": dart("42")},
+		{"type": "GatewayTimeout", "stack": dart("42")},
 	}})
 	expect(t, "patch reopens", read[detail](s, "/api/issues/1").State, "open")
 	expect(t, "patch advances last version", read[detail](s, "/api/issues/1").LastVersion, "0.3.6-patch.1")
@@ -137,11 +137,11 @@ func TestFixedLaggingInstalls(t *testing.T) {
 	s.run(s.as(cli), "fix", "1")
 	expect(t, "fixed cutoff with patch", read[detail](s, "/api/issues/1").FixedIn, "0.3.6-patch.1")
 	s.report(object{"platform": "android", "version": "0.3.6", "errors": []object{
-		{"type": "InnertubeError", "stack": dart("42")},
+		{"type": "GatewayTimeout", "stack": dart("42")},
 	}})
 	expect(t, "unpatched stays fixed", read[detail](s, "/api/issues/1").State, "fixed")
 	s.report(object{"platform": "android", "version": "0.3.7", "errors": []object{
-		{"type": "InnertubeError", "stack": dart("42")},
+		{"type": "GatewayTimeout", "stack": dart("42")},
 	}})
 	expect(t, "next release reopens", read[detail](s, "/api/issues/1").State, "open")
 
@@ -149,11 +149,11 @@ func TestFixedLaggingInstalls(t *testing.T) {
 	s.run(s.as(cli), "fix", "1", "--version", "0.4.0")
 	expect(t, "explicit fixed cutoff", read[detail](s, "/api/issues/1").FixedIn, "0.4.0")
 	s.report(object{"platform": "ios", "version": "0.4.0", "errors": []object{
-		{"type": "InnertubeError", "stack": dart("42")},
+		{"type": "GatewayTimeout", "stack": dart("42")},
 	}})
 	expect(t, "at explicit cutoff stays fixed", read[detail](s, "/api/issues/1").State, "fixed")
 	s.report(object{"platform": "ios", "version": "0.4.1", "errors": []object{
-		{"type": "InnertubeError", "stack": dart("42")},
+		{"type": "GatewayTimeout", "stack": dart("42")},
 	}})
 	expect(t, "above explicit cutoff reopens", read[detail](s, "/api/issues/1").State, "open")
 }
@@ -173,7 +173,7 @@ func TestFixedPerSourceIsolation(t *testing.T) {
 	expectContains(t, "builds list includes source", s.run(s.as(cli), "builds"), "backend")
 
 	s.report(object{"source": "app", "platform": "ios", "version": "0.3.5", "errors": []object{
-		{"type": "SignInRequired", "stack": dart("42")},
+		{"type": "PaymentDeclined", "stack": dart("42")},
 	}})
 	s.report(object{"source": "backend", "platform": "linux", "version": "2026.12.13.1800", "errors": []object{
 		{"type": "DatabaseError", "place": "POST /sync"},
@@ -183,7 +183,7 @@ func TestFixedPerSourceIsolation(t *testing.T) {
 	s.run(s.as(cli), "fix", "1")
 	expect(t, "app fixed cutoff", read[detail](s, "/api/issues/1").FixedIn, "0.3.6")
 	s.report(object{"source": "app", "platform": "ios", "version": "0.3.7", "errors": []object{
-		{"type": "SignInRequired", "stack": dart("42")},
+		{"type": "PaymentDeclined", "stack": dart("42")},
 	}})
 	expect(t, "newer app version reopens", read[detail](s, "/api/issues/1").State, "open")
 

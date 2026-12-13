@@ -1,7 +1,7 @@
 {
   "name": "oops",
   "version": "0.1.0",
-  "description": "Reports the errors a page runs into to an oops server.",
+  "description": "Reports errors from browsers and JavaScript runtimes to an oops server.",
   "license": "MIT",
   "repository": "github:meoyawn/oops",
   "type": "module",
