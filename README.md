@@ -67,7 +67,7 @@ dependencies:
     git:
       url: https://github.com/meoyawn/oops.git
       path: sdk/dart
-      ref: v0.1.2
+      ref: v0.1.3
 ```
 
 ```dart
@@ -89,19 +89,22 @@ try {
 The same error many times goes as one with a count, at most once a minute. `allowed` asks the
 program whether reports may go; `scrub` cuts out of a message what could say who runs the program.
 
-### Browser
+### Browser and JavaScript runtimes
 
 ```sh
-aube add "github:meoyawn/oops#v0.1.2&path:/sdk/browser"
+aube add "github:meoyawn/oops#v0.1.3&path:/sdk/browser"
 ```
 
 ```ts
 import { oops } from "oops"
 
 const jar = oops({ server: "https://errors.example.com", version: "1.2.0", build: commit })
-// Uncaught errors and unhandled rejections are reported from here on.
+// In a browser, uncaught errors and unhandled rejections are reported from here on.
 jar.report(error, "basket: adding")
 ```
+
+On a server (Bun, Node, Cloudflare Workers), pass `source`, `platform`, `system`, `uncaught: false`,
+and optionally a custom `fetch`.
 
 ## Tell it of a build
 

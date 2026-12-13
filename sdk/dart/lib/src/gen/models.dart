@@ -50,8 +50,9 @@ class Build implements PublicJsonValue {
   final String repository;
   final String revision;
   final Map<String, Object?> roots;
+  final String source;
   final String version;
-  const Build({required this.created,required this.id,required this.patch,required this.platform,required this.repository,required this.revision,required this.roots,required this.version,});
+  const Build({required this.created,required this.id,required this.patch,required this.platform,required this.repository,required this.revision,required this.roots,required this.source,required this.version,});
   factory Build.fromJson(Object? raw) {
     final map = expectPublicMap(raw);
     final created = expectPublicString(requirePublicField(map,"created"));
@@ -61,10 +62,11 @@ class Build implements PublicJsonValue {
     final repository = expectPublicString(requirePublicField(map,"repository"));
     final revision = expectPublicString(requirePublicField(map,"revision"));
     final roots = expectPublicMap(requirePublicField(map,"roots"));
+    final source = expectPublicString(requirePublicField(map,"source"));
     final version = expectPublicString(requirePublicField(map,"version"));
-    return Build(created: created,id: id,patch: patch,platform: platform,repository: repository,revision: revision,roots: roots,version: version,);
+    return Build(created: created,id: id,patch: patch,platform: platform,repository: repository,revision: revision,roots: roots,source: source,version: version,);
   }
-  @override Map<String, Object?> toJson() => {"created": encodePublicJson(created),"id": encodePublicJson(id),"patch": encodePublicJson(patch),"platform": encodePublicJson(platform),"repository": encodePublicJson(repository),"revision": encodePublicJson(revision),"roots": encodePublicJson(roots),"version": encodePublicJson(version),};
+  @override Map<String, Object?> toJson() => {"created": encodePublicJson(created),"id": encodePublicJson(id),"patch": encodePublicJson(patch),"platform": encodePublicJson(platform),"repository": encodePublicJson(repository),"revision": encodePublicJson(revision),"roots": encodePublicJson(roots),"source": encodePublicJson(source),"version": encodePublicJson(version),};
 }
 
 class BuildInput implements PublicJsonValue {
@@ -73,8 +75,9 @@ class BuildInput implements PublicJsonValue {
   final String? repository;
   final String? revision;
   final Map<String, Object?>? roots;
+  final String? source;
   final String? version;
-  const BuildInput({this.patch,required this.platform,this.repository,this.revision,this.roots,this.version,});
+  const BuildInput({this.patch,required this.platform,this.repository,this.revision,this.roots,this.source,this.version,});
   factory BuildInput.fromJson(Object? raw) {
     final map = expectPublicMap(raw);
     final patch = (map["patch"] == null ? null : expectPublicInt(map["patch"]));
@@ -82,10 +85,11 @@ class BuildInput implements PublicJsonValue {
     final repository = (map["repository"] == null ? null : expectPublicString(map["repository"]));
     final revision = (map["revision"] == null ? null : expectPublicString(map["revision"]));
     final roots = (map["roots"] == null ? null : expectPublicMap(map["roots"]));
+    final source = (map["source"] == null ? null : expectPublicString(map["source"]));
     final version = (map["version"] == null ? null : expectPublicString(map["version"]));
-    return BuildInput(patch: patch,platform: platform,repository: repository,revision: revision,roots: roots,version: version,);
+    return BuildInput(patch: patch,platform: platform,repository: repository,revision: revision,roots: roots,source: source,version: version,);
   }
-  @override Map<String, Object?> toJson() => {if (patch != null) "patch": encodePublicJson(patch),"platform": encodePublicJson(platform),if (repository != null) "repository": encodePublicJson(repository),if (revision != null) "revision": encodePublicJson(revision),if (roots != null) "roots": encodePublicJson(roots),if (version != null) "version": encodePublicJson(version),};
+  @override Map<String, Object?> toJson() => {if (patch != null) "patch": encodePublicJson(patch),"platform": encodePublicJson(platform),if (repository != null) "repository": encodePublicJson(repository),if (revision != null) "revision": encodePublicJson(revision),if (roots != null) "roots": encodePublicJson(roots),if (source != null) "source": encodePublicJson(source),if (version != null) "version": encodePublicJson(version),};
 }
 
 class Frame implements PublicJsonValue {
@@ -129,10 +133,11 @@ class Issue implements PublicJsonValue {
   final String message;
   final String place;
   final List<Platform> platforms;
+  final List<String> sources;
   final State state;
   final String top;
   final String type;
-  const Issue({required this.count,required this.firstSeen,required this.firstVersion,required this.fixedIn,required this.id,required this.kind,required this.lastSeen,required this.lastVersion,required this.message,required this.place,required this.platforms,required this.state,required this.top,required this.type,});
+  const Issue({required this.count,required this.firstSeen,required this.firstVersion,required this.fixedIn,required this.id,required this.kind,required this.lastSeen,required this.lastVersion,required this.message,required this.place,required this.platforms,required this.sources,required this.state,required this.top,required this.type,});
   factory Issue.fromJson(Object? raw) {
     final map = expectPublicMap(raw);
     final count = expectPublicInt(requirePublicField(map,"count"));
@@ -146,12 +151,13 @@ class Issue implements PublicJsonValue {
     final message = expectPublicString(requirePublicField(map,"message"));
     final place = expectPublicString(requirePublicField(map,"place"));
     final platforms = expectPublicList(requirePublicField(map,"platforms")).map((item) => Platform.fromJson(item)).toList();
+    final sources = expectPublicList(requirePublicField(map,"sources")).map((item) => expectPublicString(item)).toList();
     final state = State.fromJson(requirePublicField(map,"state"));
     final top = expectPublicString(requirePublicField(map,"top"));
     final type = expectPublicString(requirePublicField(map,"type"));
-    return Issue(count: count,firstSeen: firstSeen,firstVersion: firstVersion,fixedIn: fixedIn,id: id,kind: kind,lastSeen: lastSeen,lastVersion: lastVersion,message: message,place: place,platforms: platforms,state: state,top: top,type: type,);
+    return Issue(count: count,firstSeen: firstSeen,firstVersion: firstVersion,fixedIn: fixedIn,id: id,kind: kind,lastSeen: lastSeen,lastVersion: lastVersion,message: message,place: place,platforms: platforms,sources: sources,state: state,top: top,type: type,);
   }
-  @override Map<String, Object?> toJson() => {"count": encodePublicJson(count),"firstSeen": encodePublicJson(firstSeen),"firstVersion": encodePublicJson(firstVersion),"fixedIn": encodePublicJson(fixedIn),"id": encodePublicJson(id),"kind": encodePublicJson(kind),"lastSeen": encodePublicJson(lastSeen),"lastVersion": encodePublicJson(lastVersion),"message": encodePublicJson(message),"place": encodePublicJson(place),"platforms": encodePublicJson(platforms),"state": encodePublicJson(state),"top": encodePublicJson(top),"type": encodePublicJson(type),};
+  @override Map<String, Object?> toJson() => {"count": encodePublicJson(count),"firstSeen": encodePublicJson(firstSeen),"firstVersion": encodePublicJson(firstVersion),"fixedIn": encodePublicJson(fixedIn),"id": encodePublicJson(id),"kind": encodePublicJson(kind),"lastSeen": encodePublicJson(lastSeen),"lastVersion": encodePublicJson(lastVersion),"message": encodePublicJson(message),"place": encodePublicJson(place),"platforms": encodePublicJson(platforms),"sources": encodePublicJson(sources),"state": encodePublicJson(state),"top": encodePublicJson(top),"type": encodePublicJson(type),};
 }
 
 class IssueDetail implements PublicJsonValue {

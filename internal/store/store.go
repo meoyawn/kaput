@@ -59,6 +59,10 @@ func Open(ctx context.Context, directory string) (*Store, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("create schema: %w", err)
 	}
+	if err := migrate(ctx, db); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("migrate schema: %w", err)
+	}
 	readOnly := url.Values{"_pragma": {"busy_timeout(5000)", "query_only(ON)"}, "mode": {"ro"}}
 	reader, err := sql.Open("sqlite", "file:"+filepath.Join(directory, fileName)+"?"+readOnly.Encode())
 	if err != nil {
@@ -66,6 +70,22 @@ func Open(ctx context.Context, directory string) (*Store, error) {
 		return nil, fmt.Errorf("open database in %q to read: %w", directory, err)
 	}
 	return &Store{db: db, reader: reader, directory: directory, now: time.Now}, nil
+}
+
+func migrate(ctx context.Context, db *sql.DB) error {
+	var hasSource bool
+	if err := db.QueryRowContext(ctx,
+		"SELECT EXISTS (SELECT 1 FROM pragma_table_info('builds') WHERE name IS 'source')").
+		Scan(&hasSource); err != nil {
+		return fmt.Errorf("check builds.source: %w", err)
+	}
+	if !hasSource {
+		if _, err := db.ExecContext(ctx,
+			"ALTER TABLE builds ADD COLUMN source TEXT NOT NULL DEFAULT 'app'"); err != nil {
+			return fmt.Errorf("add builds.source: %w", err)
+		}
+	}
+	return nil
 }
 
 // Close closes the database.

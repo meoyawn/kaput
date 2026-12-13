@@ -17,6 +17,7 @@ import (
 // Build is what a release's CI said of a build.
 type Build struct {
 	ID       string `json:"id"`
+	Source   string `json:"source"`
 	Platform string `json:"platform"`
 	Version  string `json:"version"`
 	// Patch is the number of a patch over the release, 0 for the release itself.
@@ -36,25 +37,30 @@ func (s *Store) SaveBuild(ctx context.Context, build *Build) error {
 	if err != nil {
 		return fmt.Errorf("write roots of build %q: %w", build.ID, err)
 	}
+	source := build.Source
+	if source == "" {
+		source = "app"
+	}
 	if _, err := s.db.ExecContext(ctx, `
-		INSERT INTO builds VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT (id) DO UPDATE SET platform = excluded.platform, version = excluded.version,
-			patch = excluded.patch, revision = excluded.revision, repository = excluded.repository,
-			roots = excluded.roots`,
-		build.ID, build.Platform, build.Version, build.Patch, build.Revision, build.Repository, string(roots),
-		s.now().Unix()); err != nil {
+		INSERT INTO builds (id, source, platform, version, patch, revision, repository, roots, created)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (id) DO UPDATE SET source = excluded.source, platform = excluded.platform,
+			version = excluded.version, patch = excluded.patch, revision = excluded.revision,
+			repository = excluded.repository, roots = excluded.roots`,
+		build.ID, source, build.Platform, build.Version, build.Patch, build.Revision, build.Repository,
+		string(roots), s.now().Unix()); err != nil {
 		return fmt.Errorf("save build %q: %w", build.ID, err)
 	}
 	return nil
 }
 
-const buildColumns = "id, platform, version, patch, revision, repository, roots, created"
+const buildColumns = "id, source, platform, version, patch, revision, repository, roots, created"
 
 func scanBuild(row interface{ Scan(dest ...any) error }) (*Build, error) {
 	var build Build
 	var roots string
 	var created int64
-	if err := row.Scan(&build.ID, &build.Platform, &build.Version, &build.Patch, &build.Revision,
+	if err := row.Scan(&build.ID, &build.Source, &build.Platform, &build.Version, &build.Patch, &build.Revision,
 		&build.Repository, &roots, &created); err != nil {
 		return nil, missing(err)
 	}

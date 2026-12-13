@@ -75,14 +75,14 @@ func Classify(frames []Frame, roots map[string]string) {
 
 func (f *Frame) inLibrary() bool {
 	for _, prefix := range []string{
-		"dart:", "org-dartlang-sdk:", "package:flutter/", "package:flutter_", "package:stack_trace/", "node:",
+		"dart:", "org-dartlang-sdk:", "package:flutter/", "package:flutter_", "package:stack_trace/", "node:", "bun:",
 	} {
 		if strings.HasPrefix(f.File, prefix) {
 			return true
 		}
 	}
 	return strings.Contains(f.File, "/dart-sdk/lib/") || strings.Contains(f.File, "/packages/flutter/lib/") ||
-		strings.Contains(f.File, "/.pub-cache/")
+		strings.Contains(f.File, "/.pub-cache/") || strings.Contains(f.File, "/node_modules/")
 }
 
 var (

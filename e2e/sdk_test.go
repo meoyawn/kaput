@@ -62,4 +62,27 @@ func TestBrowserSDK(t *testing.T) {
 	one := read[detail](s, "/api/issues/"+itoa(issues[0].ID))
 	expect(t, "source", one.Reports[0].Platform, "web")
 	expect(t, "version", one.Reports[0].Version, "2.0.0")
+
+	// Server runtimes override platform, source, system and handled via the same SDK.
+	s.example("../sdk/browser", "node", "--input-type=module", "-e", `
+		import { oops } from "./dist/index.js"
+		const jar = oops({
+			server: process.argv[1],
+			source: "backend",
+			platform: "linux",
+			version: "2026.12.13.1900",
+			build: "backend-abc",
+			system: "Node",
+			uncaught: false,
+		})
+		jar.report(new RangeError("pool exhausted"), "POST /sync", { handled: false })
+		await jar.close()
+	`)
+	backend := read[[]issue](s, "/api/issues?source=backend")
+	expect(t, "backend issue", len(backend), 1)
+	expect(t, "backend type", backend[0].Type, "RangeError")
+	backendDetail := read[detail](s, "/api/issues/"+itoa(backend[0].ID))
+	expect(t, "backend platform", backendDetail.Reports[0].Platform, "linux")
+	expect(t, "backend system", backendDetail.Reports[0].System, "Node")
+	expect(t, "backend handled", backendDetail.Reports[0].Handled, false)
 }

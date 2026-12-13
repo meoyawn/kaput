@@ -126,6 +126,7 @@ type report struct {
 
 type build struct {
 	ID         string    `json:"id"`
+	Source     string    `json:"source"`
 	Platform   string    `json:"platform"`
 	Version    string    `json:"version"`
 	Patch      int       `json:"patch"`
@@ -339,10 +340,10 @@ func (c *Client) Builds(ctx context.Context, asJSON bool, output io.Writer) erro
 		return fmt.Errorf("read builds: %w", err)
 	}
 	table := tabwriter.NewWriter(output, 0, 0, columnGap, ' ', 0)
-	fmt.Fprintln(table, "BUILD\tPLATFORM\tVERSION\tPATCH\tCOMMIT\tTOLD")
+	fmt.Fprintln(table, "BUILD\tSOURCE\tPLATFORM\tVERSION\tPATCH\tCOMMIT\tTOLD")
 	for _, each := range builds {
-		fmt.Fprintf(table, "%s\t%s\t%s\t%d\t%s\t%s\n", each.ID, each.Platform, each.Version, each.Patch,
-			each.Revision, each.Created.Format(time.DateOnly))
+		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%d\t%s\t%s\n", each.ID, each.Source, each.Platform, each.Version,
+			each.Patch, each.Revision, each.Created.Format(time.DateOnly))
 	}
 	return table.Flush()
 }
@@ -350,6 +351,7 @@ func (c *Client) Builds(ctx context.Context, asJSON bool, output io.Writer) erro
 // NewBuild is what CI says of a build, and the source maps it uploads with it.
 type NewBuild struct {
 	ID         string            `json:"-"`
+	Source     string            `json:"source,omitempty"`
 	Platform   string            `json:"platform"`
 	Version    string            `json:"version"`
 	Patch      int               `json:"patch"`

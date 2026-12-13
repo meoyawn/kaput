@@ -43,7 +43,7 @@ Anywhere, as yourself:
   oops sql 'SELECT ...' [--json]   read-only SQL over the SQLite schema (oops sql .schema prints it)
 
 In CI, with OOPS_URL and OOPS_KEY (a key of the upload scope, made in the dashboard):
-  oops build ID --platform P [--version V] [--patch N] [--revision COMMIT] [--repository URL]
+  oops build ID --platform P [--source S] [--version V] [--patch N] [--revision COMMIT] [--repository URL]
                     [--root PREFIX=FOLDER]... [MAP[=BUILT FILE]]...
 
 "build" says what a build was made from and uploads its source maps. A map is kept under the name of
@@ -211,8 +211,9 @@ func build(ctx context.Context, client *remote.Client, given *flags, output io.W
 		return errUsage
 	}
 	return client.SaveBuild(ctx, &remote.NewBuild{
-		ID: given.rest[0], Platform: given.platform, Version: given.version, Patch: given.patch,
-		Revision: given.revision, Repository: given.repository, Roots: given.roots, Maps: given.rest[1:],
+		ID: given.rest[0], Source: given.source, Platform: given.platform, Version: given.version,
+		Patch: given.patch, Revision: given.revision, Repository: given.repository, Roots: given.roots,
+		Maps: given.rest[1:],
 	}, output)
 }
 

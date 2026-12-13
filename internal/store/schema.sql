@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS logins (
 -- What a release's CI said of a build, so a report that names it links to its source.
 CREATE TABLE IF NOT EXISTS builds (
   id TEXT PRIMARY KEY,
+  source TEXT NOT NULL DEFAULT 'app',
   platform TEXT NOT NULL,
   version TEXT NOT NULL,
   patch INTEGER NOT NULL,

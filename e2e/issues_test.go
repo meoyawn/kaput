@@ -158,6 +158,48 @@ func TestFixedLaggingInstalls(t *testing.T) {
 	expect(t, "above explicit cutoff reopens", read[detail](s, "/api/issues/1").State, "open")
 }
 
+// Each source keeps its own version timeline: a backend or website deploy with date-based versions
+// does not raise the fixedIn cutoff of an app issue (or vice versa).
+func TestFixedPerSourceIsolation(t *testing.T) {
+	t.Parallel()
+	s := newServer(t)
+	ci := s.newKey("deploy", "upload")
+	cli := s.newKey("triage", "issues")
+
+	s.run(s.as(ci), "build", "app-036", "--source", "app", "--platform", "web", "--version", "0.3.6",
+		"--revision", "aaa036")
+	s.run(s.as(ci), "build", "backend-20261213", "--source", "backend", "--platform", "linux",
+		"--version", "2026.12.13.1900", "--revision", "bbb1900")
+	expectContains(t, "builds list includes source", s.run(s.as(cli), "builds"), "backend")
+
+	s.report(object{"source": "app", "platform": "ios", "version": "0.3.5", "errors": []object{
+		{"type": "SignInRequired", "stack": dart("42")},
+	}})
+	s.report(object{"source": "backend", "platform": "linux", "version": "2026.12.13.1800", "errors": []object{
+		{"type": "DatabaseError", "place": "POST /sync"},
+	}})
+
+	// Fixing the app issue uses app's newest version (0.3.6), ignoring backend's 2026.12.13.1900.
+	s.run(s.as(cli), "fix", "1")
+	expect(t, "app fixed cutoff", read[detail](s, "/api/issues/1").FixedIn, "0.3.6")
+	s.report(object{"source": "app", "platform": "ios", "version": "0.3.7", "errors": []object{
+		{"type": "SignInRequired", "stack": dart("42")},
+	}})
+	expect(t, "newer app version reopens", read[detail](s, "/api/issues/1").State, "open")
+
+	// Fixing the backend issue uses backend's newest build version (2026.12.13.1900).
+	s.run(s.as(cli), "fix", "2")
+	expect(t, "backend fixed cutoff", read[detail](s, "/api/issues/2").FixedIn, "2026.12.13.1900")
+	s.report(object{"source": "backend", "platform": "linux", "version": "2026.12.13.1900", "errors": []object{
+		{"type": "DatabaseError", "place": "POST /sync"},
+	}})
+	expect(t, "same backend version stays fixed", read[detail](s, "/api/issues/2").State, "fixed")
+	s.report(object{"source": "backend", "platform": "linux", "version": "2026.12.13.1901", "errors": []object{
+		{"type": "DatabaseError", "place": "POST /sync"},
+	}})
+	expect(t, "newer backend version reopens", read[detail](s, "/api/issues/2").State, "open")
+}
+
 func TestRefusedReports(t *testing.T) {
 	t.Parallel()
 	s := newServer(t)

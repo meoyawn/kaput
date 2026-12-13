@@ -111,6 +111,9 @@ const Row = (props: { issue: Issue }) => (
         <code>{props.issue.top || props.issue.place || "no stack"}</code>
       </span>
       <span class="chips">
+        <For each={props.issue.sources.filter(source => source !== "app")}>
+          {source => <span class="chip">{source}</span>}
+        </For>
         <For each={props.issue.platforms}>
           {platform => <span class="chip">{platform}</span>}
         </For>

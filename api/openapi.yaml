@@ -172,10 +172,10 @@ paths:
       tags: [read]
       summary: Mark an issue fixed, ignored or open
       description: >-
-        A fixed issue remembers the newest known version (across builds and issues, or the given
-        fixedIn version) when marked fixed, so lagging installs on that version or older do not
-        reopen it; a report from a newer version or patch reopens it. An ignored issue stays
-        ignored.
+        A fixed issue remembers the newest known version of its source (across builds and issues of
+        the same source, or the given fixedIn version) when marked fixed, so lagging installs on that
+        version or older do not reopen it; a report from a newer version or patch reopens it. An
+        ignored issue stays ignored.
       security:
         - key: []
         - cookie: []
@@ -633,7 +633,7 @@ components:
           type: integer
     Issue:
       type: object
-      required: [id, kind, type, message, place, top, state, fixedIn, firstSeen, lastSeen, firstVersion, lastVersion, count, platforms]
+      required: [id, kind, type, message, place, top, state, fixedIn, firstSeen, lastSeen, firstVersion, lastVersion, count, platforms, sources]
       properties:
         id:
           type: integer
@@ -669,6 +669,10 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Platform"
+        sources:
+          type: array
+          items:
+            type: string
     IssueDetail:
       type: object
       required: [id, kind, type, message, place, top, state, fixedIn, firstSeen, lastSeen, firstVersion, lastVersion, count, platforms, sources, versions, days, reports, builds]
@@ -767,6 +771,11 @@ components:
       type: object
       required: [platform]
       properties:
+        source:
+          type: string
+          maxLength: 40
+          default: app
+          description: Which part of the product this build belongs to, such as `app`, `website` or `backend`.
         platform:
           $ref: "#/components/schemas/Platform"
         version:
@@ -797,9 +806,11 @@ components:
             type: string
     Build:
       type: object
-      required: [id, platform, version, patch, revision, repository, roots, created]
+      required: [id, source, platform, version, patch, revision, repository, roots, created]
       properties:
         id:
+          type: string
+        source:
           type: string
         platform:
           $ref: "#/components/schemas/Platform"

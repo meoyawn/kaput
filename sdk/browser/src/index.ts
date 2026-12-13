@@ -1,20 +1,24 @@
-// Reports the errors a page runs into to an oops server (`POST /v1/reports`
-// of its openapi.yaml). No dependencies, and nothing that says who reads the
-// page: no cookie, no ID. What a message may say of them is the page's to cut
-// out, with `scrub`.
-import type { Report, ReportedError } from "./gen/types.ts"
+// Reports the errors a JavaScript program runs into to an oops server
+// (`POST /v1/reports` of its openapi.yaml). No dependencies, and nothing that
+// says who uses it: no cookie, no ID. What a message may say of them is the
+// program's to cut out, with `scrub`.
+import type { Platform, Report, ReportedError } from "./gen/types.ts"
 
 export type Options = {
   /** The server's origin, such as `https://errors.example.com`. */
   server: string
   /** Which part of the product this is. Default: `website`. */
   source?: string
+  /** Where this program runs. Default: `web`. */
+  platform?: Platform
   version?: string
   /** The build's ID, as its CI gave it to `oops build`, such as its commit. */
   build?: string
+  /** The runtime or OS, such as `Bun 1.3` or `Cloudflare Workers`. Left out on browsers, User-Agent names it. */
+  system?: string
   /** Whether reports may go, now. Default: always. */
   allowed?: () => boolean
-  /** Cuts out of a message, and of a place, what could say who reads the page. Default: its first line. */
+  /** Cuts out of a message, and of a place, what could say who uses the program. Default: its first line. */
   scrub?: (text: string) => string
   /** Report what nothing caught: `error` and `unhandledrejection` events. Default: true. */
   uncaught?: boolean
@@ -22,11 +26,18 @@ export type Options = {
   gatherMs?: number
   /** Reports go no closer together than this. Default: a minute. */
   apartMs?: number
+  /** Custom `fetch` implementation, e.g. unwrapped fetch in a Cloudflare Worker. */
+  fetch?: typeof fetch
+}
+
+export type ReportOptions = {
+  /** False for an error nothing caught. Default: true. */
+  handled?: boolean
 }
 
 export type Oops = {
-  /** Reports an error something caught; `place` says what the page was doing. */
-  report(error: unknown, place?: string): void
+  /** Reports an error; `place` says what the program was doing. */
+  report(error: unknown, place?: string, options?: ReportOptions): void
   /** Sends what waits, now. */
   flush(): Promise<void>
   /** Sends what waits and stops listening. */
@@ -55,6 +66,8 @@ export function oops(options: Options): Oops {
   const scrub = options.scrub ?? firstLine
   const gather = options.gatherMs ?? 5000
   const apart = options.apartMs ?? 60_000
+  const send = options.fetch ?? fetch
+  const inBrowser = typeof document !== "undefined"
   /** What waits to be sent, by what tells one error from another, oldest first. */
   const waiting = new Map<string, ReportedError>()
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -79,7 +92,7 @@ export function oops(options: Options): Oops {
         : {}),
       ...(handled ? {} : { handled: false }),
     }
-    const key = `${report.type}\n${report.place}\n${report.message}`
+    const key = `${report.type}\n${report.place}\n${report.message}\n${handled}`
     const before = waiting.get(key)
     if (before) before.count = (before.count ?? 1) + 1
     else if (waiting.size < MOST_WAITING) waiting.set(key, report)
@@ -96,6 +109,15 @@ export function oops(options: Options): Oops {
       },
       Math.max(next, gather),
     )
+    // Don't keep a server or script alive just for a queued error batch.
+    const handle: unknown = timer
+    if (
+      typeof handle === "object" &&
+      handle !== null &&
+      "unref" in handle &&
+      typeof handle.unref === "function"
+    )
+      handle.unref()
   }
 
   async function flush() {
@@ -109,20 +131,25 @@ export function oops(options: Options): Oops {
     sent = Date.now()
     const body: Report = {
       source: options.source ?? "website",
-      platform: "web",
+      platform: options.platform ?? "web",
       ...(options.version ? { version: options.version } : {}),
       ...(options.build ? { build: options.build } : {}),
+      ...(options.system ? { system: options.system } : {}),
       errors: errors.map(([, error]) => error),
     }
     try {
-      await fetch(new URL("/v1/reports", options.server), {
+      await send(new URL("/v1/reports", options.server), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
-        // The page may be on its way out.
-        keepalive: true,
-        credentials: "omit",
-        referrerPolicy: "no-referrer",
+        ...(inBrowser
+          ? {
+              // The page may be on its way out.
+              keepalive: true,
+              credentials: "omit",
+              referrerPolicy: "no-referrer",
+            }
+          : {}),
       })
     } catch {
       // Lost: reporting errors must never be one.
@@ -136,7 +163,7 @@ export function oops(options: Options): Oops {
     add(event.reason, "unhandled rejection", false)
   const onHide = () => void flush()
   const listens =
-    options.uncaught !== false && typeof addEventListener === "function"
+    options.uncaught !== false && inBrowser && typeof addEventListener === "function"
   if (listens) {
     addEventListener("error", onError)
     addEventListener("unhandledrejection", onRejection)
@@ -144,7 +171,8 @@ export function oops(options: Options): Oops {
   }
 
   return {
-    report: (error, place) => add(error, place, true),
+    report: (error, place, reportOptions) =>
+      add(error, place, reportOptions?.handled ?? true),
     flush,
     async close() {
       await flush()

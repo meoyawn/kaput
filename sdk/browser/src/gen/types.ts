@@ -8,6 +8,7 @@ export interface Build {
     repository: string;
     revision: string;
     roots: { [key: string]: unknown };
+    source: string;
     version: string;
 }
 export interface BuildInput {
@@ -16,6 +17,7 @@ export interface BuildInput {
     repository?: string;
     revision?: string;
     roots?: { [key: string]: unknown };
+    source?: string;
     version?: string;
 }
 export interface Frame {
@@ -42,6 +44,7 @@ export interface Issue {
     message: string;
     place: string;
     platforms: readonly Platform[];
+    sources: readonly string[];
     state: State;
     top: string;
     type: string;

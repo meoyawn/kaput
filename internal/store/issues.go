@@ -93,6 +93,8 @@ type Issue struct {
 	Count        int       `json:"count"`
 	// Platforms are the ones it was seen on.
 	Platforms []string `json:"platforms"`
+	// Sources are the parts of the product it came from.
+	Sources []string `json:"sources"`
 }
 
 // Record files a report under its fault's issue, making the issue the first time, and returns the issue's ID.
@@ -250,7 +252,8 @@ type Filter struct {
 
 const issueColumns = `i.id, i.kind, i.type, i.message, i.place, i.top, i.state, i.fixed_in, i.first_seen, i.last_seen,
 	i.first_version, i.last_version, i.count,
-	(SELECT group_concat(DISTINCT platform) FROM tallies WHERE issue IS i.id)`
+	(SELECT group_concat(DISTINCT platform) FROM tallies WHERE issue IS i.id),
+	(SELECT group_concat(DISTINCT source) FROM tallies WHERE issue IS i.id)`
 
 // Issues lists issues, the last seen first.
 func (s *Store) Issues(ctx context.Context, filter Filter) ([]Issue, error) {
@@ -281,19 +284,25 @@ func (s *Store) Issues(ctx context.Context, filter Filter) ([]Issue, error) {
 func scanIssue(row interface{ Scan(dest ...any) error }) (*Issue, error) {
 	var issue Issue
 	var first, last int64
-	var platforms sql.NullString
+	var platforms, sources sql.NullString
 	err := row.Scan(&issue.ID, &issue.Kind.value, &issue.Type, &issue.Message, &issue.Place, &issue.Top,
 		&issue.State.value,
-		&issue.FixedIn, &first, &last, &issue.FirstVersion, &issue.LastVersion, &issue.Count, &platforms)
+		&issue.FixedIn, &first, &last, &issue.FirstVersion, &issue.LastVersion, &issue.Count,
+		&platforms, &sources)
 	if err != nil {
 		return nil, missing(err)
 	}
 	issue.FirstSeen, issue.LastSeen = time.Unix(first, 0).UTC(), time.Unix(last, 0).UTC()
-	issue.Platforms = []string{}
-	if platforms.String != "" {
-		issue.Platforms = strings.Split(platforms.String, ",")
-	}
+	issue.Platforms = splitList(platforms)
+	issue.Sources = splitList(sources)
 	return &issue, nil
+}
+
+func splitList(value sql.NullString) []string {
+	if value.String == "" {
+		return []string{}
+	}
+	return strings.Split(value.String, ",")
 }
 
 // Tally is how often an issue happened somewhere.
@@ -401,7 +410,8 @@ func (s *Store) reports(ctx context.Context, issue int64) ([]Report, error) {
 }
 
 // SetState moves an issue. Fixed remembers fixedIn when given, else the newest known version
-// (including patches) across builds and issues, so lagging installs on older versions do not reopen it.
+// (including patches) across builds and issues of the issue's source(s), so lagging installs on
+// older versions do not reopen it and other sources' versions do not interfere.
 func (s *Store) SetState(ctx context.Context, id int64, state State, fixedIn string) error {
 	return s.transact(ctx, func(tx *sql.Tx) error {
 		cutoff := ""
@@ -409,7 +419,7 @@ func (s *Store) SetState(ctx context.Context, id int64, state State, fixedIn str
 			cutoff = fixedIn
 			if cutoff == "" {
 				var err error
-				cutoff, err = newestKnownVersion(ctx, tx)
+				cutoff, err = newestKnownVersion(ctx, tx, id)
 				if err != nil {
 					return err
 				}
@@ -431,16 +441,52 @@ func (s *Store) SetState(ctx context.Context, id int64, state State, fixedIn str
 	})
 }
 
-func newestKnownVersion(ctx context.Context, tx *sql.Tx) (string, error) {
-	best, err := maxBuildVersion(ctx, tx, "")
+func newestKnownVersion(ctx context.Context, tx *sql.Tx, issueID int64) (string, error) {
+	sources, err := issueSources(ctx, tx, issueID)
 	if err != nil {
 		return "", err
 	}
-	return maxIssueVersion(ctx, tx, best)
+	if len(sources) == 0 {
+		return newestVersionForSource(ctx, tx, "", "")
+	}
+	best := ""
+	for _, source := range sources {
+		best, err = newestVersionForSource(ctx, tx, source, best)
+		if err != nil {
+			return "", err
+		}
+	}
+	return best, nil
 }
 
-func maxBuildVersion(ctx context.Context, tx *sql.Tx, best string) (string, error) {
-	rows, err := tx.QueryContext(ctx, "SELECT version, patch FROM builds WHERE version IS NOT ''")
+func issueSources(ctx context.Context, tx *sql.Tx, issueID int64) ([]string, error) {
+	rows, err := tx.QueryContext(ctx, "SELECT DISTINCT source FROM tallies WHERE issue IS ?", issueID)
+	if err != nil {
+		return nil, fmt.Errorf("list sources of issue %d: %w", issueID, err)
+	}
+	defer rows.Close()
+	all := []string{}
+	for rows.Next() {
+		var source string
+		if err := rows.Scan(&source); err != nil {
+			return nil, fmt.Errorf("read source of issue %d: %w", issueID, err)
+		}
+		all = append(all, source)
+	}
+	return all, rows.Err()
+}
+
+func newestVersionForSource(ctx context.Context, tx *sql.Tx, source, best string) (string, error) {
+	best, err := maxBuildVersion(ctx, tx, source, best)
+	if err != nil {
+		return "", err
+	}
+	return maxIssueVersion(ctx, tx, source, best)
+}
+
+func maxBuildVersion(ctx context.Context, tx *sql.Tx, source, best string) (string, error) {
+	rows, err := tx.QueryContext(ctx,
+		"SELECT version, patch FROM builds WHERE version IS NOT '' AND (?1 IS '' OR source IS ?1)", source)
 	if err != nil {
 		return "", fmt.Errorf("list build versions: %w", err)
 	}
@@ -459,8 +505,11 @@ func maxBuildVersion(ctx context.Context, tx *sql.Tx, best string) (string, erro
 	return best, rows.Err()
 }
 
-func maxIssueVersion(ctx context.Context, tx *sql.Tx, best string) (string, error) {
-	rows, err := tx.QueryContext(ctx, "SELECT last_version FROM issues WHERE last_version IS NOT ''")
+func maxIssueVersion(ctx context.Context, tx *sql.Tx, source, best string) (string, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT last_version FROM issues
+		WHERE last_version IS NOT ''
+			AND (?1 IS '' OR EXISTS (SELECT 1 FROM tallies WHERE issue IS issues.id AND source IS ?1))`,
+		source)
 	if err != nil {
 		return "", fmt.Errorf("list issue versions: %w", err)
 	}

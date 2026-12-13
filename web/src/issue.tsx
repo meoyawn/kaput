@@ -66,7 +66,12 @@ export function IssuePage(props: { id: string }) {
             <Fact name="Versions">
               <Tallies of={issue().versions} />
             </Fact>
-            <Show when={issue().sources.length > 1}>
+            <Show
+              when={
+                issue().sources.length > 1 ||
+                issue().sources.some(each => each.name !== "app")
+              }
+            >
               <Fact name="From">
                 <Tallies of={issue().sources} />
               </Fact>

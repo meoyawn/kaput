@@ -28,6 +28,7 @@ func (s *Server) routeUploads(mux *http.ServeMux) {
 
 // buildBody is api/openapi.yaml's Build.
 type buildBody struct {
+	Source     string            `json:"source"`
 	Platform   string            `json:"platform"`
 	Version    string            `json:"version"`
 	Patch      int               `json:"patch"`
@@ -48,21 +49,32 @@ func (s *Server) saveBuild(_ http.ResponseWriter, r *http.Request) (any, error) 
 	if err != nil {
 		return nil, err
 	}
+	platform, err := checkBuild(&body)
+	if err != nil {
+		return nil, err
+	}
+	return done{}, s.store.SaveBuild(r.Context(), &store.Build{
+		ID: id, Source: body.Source, Platform: platform.String(), Version: body.Version, Patch: body.Patch,
+		Revision: body.Revision, Repository: body.Repository, Roots: body.Roots,
+	})
+}
+
+func checkBuild(body *buildBody) (store.Platform, error) {
 	platform, err := store.NewPlatformFromValue(body.Platform)
 	if err != nil {
-		return nil, refuse(http.StatusBadRequest, "%v", err)
+		return platform, refuse(http.StatusBadRequest, "%v", err)
 	}
-	if len(body.Version) > maxVersion || len(body.Revision) > maxRevision || len(body.Repository) > maxRepository ||
-		len(body.Roots) > maxRoots || body.Patch < 0 {
-		return nil, refuse(http.StatusBadRequest, "a field of the build is too long")
+	if body.Source == "" {
+		body.Source = defaultSource
+	}
+	if len(body.Source) > maxSource || len(body.Version) > maxVersion || len(body.Revision) > maxRevision ||
+		len(body.Repository) > maxRepository || len(body.Roots) > maxRoots || body.Patch < 0 {
+		return platform, refuse(http.StatusBadRequest, "a field of the build is too long")
 	}
 	if body.Roots == nil {
 		body.Roots = map[string]string{}
 	}
-	return done{}, s.store.SaveBuild(r.Context(), &store.Build{
-		ID: id, Platform: platform.String(), Version: body.Version, Patch: body.Patch, Revision: body.Revision,
-		Repository: body.Repository, Roots: body.Roots,
-	})
+	return platform, nil
 }
 
 // saveSymbol takes a source map as the request's body, packed with gzip or not, under the name of the file it
