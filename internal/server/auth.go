@@ -66,11 +66,13 @@ func (s *Server) holder(r *http.Request, needed store.Scope) error {
 	if key == "" {
 		return s.owner(r)
 	}
-	if !s.limits.allow("key "+s.caller(r), guessPerSecond, guessBurst) {
+	caller := "key " + s.caller(r)
+	if s.limits.blocked(caller) {
 		return refuse(http.StatusTooManyRequests, "too many requests, wait a little")
 	}
 	scope, err := s.store.KeyScope(r.Context(), key)
 	if errors.Is(err, store.ErrNotFound) {
+		s.limits.allow(caller, guessPerSecond, guessBurst)
 		return refuse(http.StatusUnauthorized, "this key is not one of this server's, or was revoked")
 	}
 	if err != nil {

@@ -46,6 +46,18 @@ func (l *limits) allow(key string, perSecond rate.Limit, burst int) bool {
 	return found.limiter.Allow()
 }
 
+// blocked says whether a caller has already spent its bucket, without spending a token.
+func (l *limits) blocked(key string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	found, ok := l.buckets[key]
+	if !ok {
+		return false
+	}
+	found.used = time.Now()
+	return found.limiter.Tokens() < 1
+}
+
 func (l *limits) sweep() {
 	l.mu.Lock()
 	defer l.mu.Unlock()

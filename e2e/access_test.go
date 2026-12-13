@@ -20,6 +20,11 @@ func TestKeys(t *testing.T) {
 		http.StatusUnauthorized)
 	expect(t, "CI can't read", s.do(ci, http.MethodGet, "/api/issues", nil, nil).status, http.StatusForbidden)
 	expect(t, "CI uploads", s.do(ci, http.MethodPut, "/v1/builds/b1", nil, build).status, http.StatusNoContent)
+	// Valid upload keys can upload many source maps in a single deploy without hitting the key-guessing limit.
+	for i := range 35 {
+		expect(t, "bulk build upload",
+			s.do(ci, http.MethodPut, "/v1/builds/bulk-"+itoa(int64(i)), nil, build).status, http.StatusNoContent)
+	}
 	expect(t, "a reader can't upload", s.do(cli, http.MethodPut, "/v1/builds/b2", nil, build).status,
 		http.StatusForbidden)
 	expect(t, "nobody uploads", s.do("", http.MethodPut, "/v1/builds/b2", nil, build).status, http.StatusUnauthorized)
