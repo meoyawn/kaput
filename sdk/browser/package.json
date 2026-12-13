@@ -1,6 +1,6 @@
 {
   "name": "kaput",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Reports errors from browsers and JavaScript runtimes to a kaput server.",
   "license": "MIT",
   "repository": "github:meoyawn/kaput",

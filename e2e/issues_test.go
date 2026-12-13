@@ -208,8 +208,6 @@ func TestRefusedReports(t *testing.T) {
 		"unknown platform": {"platform": "amiga", "errors": []object{{"type": "X"}}},
 		"no errors":        {"platform": "ios", "errors": []object{}},
 		"no type":          {"platform": "ios", "errors": []object{{"message": "x"}}},
-		"unknown kind":     {"platform": "ios", "errors": []object{{"type": "X", "kind": "bogus"}}},
-		"unknown field":    {"platform": "ios", "install": "i1", "errors": []object{{"type": "X"}}},
 	} {
 		expect(t, what, s.do("", http.MethodPost, "/v1/reports", nil, body).status, http.StatusBadRequest)
 	}
@@ -222,4 +220,122 @@ func TestRefusedReports(t *testing.T) {
 	expect(t, "preflight", asked.status, http.StatusNoContent)
 	expect(t, "any page", asked.header.Get("Access-Control-Allow-Origin"), "*")
 	expect(t, "json", asked.header.Get("Access-Control-Allow-Headers"), "Content-Type")
+}
+
+// Past and future SDK payloads are accepted leniently: omitted fields get defaults, unknown fields
+// are ignored (never stored), unknown kinds fall back to error, oversized strings/batches are
+// truncated cleanly, and malformed/oversized context is dropped without losing the report.
+func TestSDKCompatibility(t *testing.T) {
+	t.Parallel()
+	s := newServer(t)
+	ci := s.newKey("ci", "upload")
+
+	// Minimal past-SDK payload with only required fields.
+	s.report(object{"platform": "ios", "errors": []object{{"type": "OldError"}}})
+
+	// Future-SDK payload with unknown fields, unknown kind, oversized multi-byte message, bad count,
+	// and non-object or oversized context.
+	longUTF8 := strings.Repeat("ё", 400) // 800 UTF-8 bytes > 500 byte cap
+	s.report(object{
+		"platform": "web", "futureEnvelope": "ignored", "install": "never-stored",
+		"errors": []object{
+			{
+				"kind": "anr", "type": "FutureError", "message": longUTF8, "count": -5,
+				"futureField": object{"nested": true}, "context": []string{"not-an-object"},
+			},
+			{
+				"kind": "hang", "type": "OversizedContext", "count": 9999999,
+				"context": object{"pad": strings.Repeat("a", 16001)},
+			},
+		},
+	})
+
+	// Future build payload with unknown field still saves cleanly.
+	expect(t, "future build",
+		s.do(ci, http.MethodPut, "/v1/builds/future-1", nil, object{
+			"platform": "web", "version": "1.2.3", "futureFlag": true,
+		}).status,
+		http.StatusNoContent,
+	)
+
+	// Future batch larger than 20 keeps the first 20 instead of dropping all.
+	many := make([]object, 25)
+	for i := range many {
+		many[i] = object{"type": "BatchError" + itoa(int64(i))}
+	}
+	s.report(object{"platform": "linux", "errors": many})
+
+	issues := read[[]issue](s, "/api/issues?state=open")
+	expect(t, "old + 2 future + 20 batch kept", len(issues), 23)
+
+	byType := map[string]issue{}
+	for _, each := range issues {
+		byType[each.Type] = each
+	}
+	expect(t, "unknown kind fell back to error", byType["FutureError"].Kind, "error")
+	expect(t, "negative count clamped to 1", byType["FutureError"].Count, 1)
+	expect(t, "huge count clamped to 100000", byType["OversizedContext"].Count, 100000)
+
+	future := read[detail](s, "/api/issues/"+itoa(byType["FutureError"].ID))
+	expect(t, "message truncated to <=500 UTF-8 bytes", len(future.Message) <= 500, true)
+	expect(t, "truncated message is valid UTF-8", strings.ToValidUTF8(future.Message, ""), future.Message)
+	expect(t, "invalid context dropped", len(future.Reports[0].Context), 0)
+
+	oversized := read[detail](s, "/api/issues/"+itoa(byType["OversizedContext"].ID))
+	expect(t, "oversized context dropped", len(oversized.Reports[0].Context), 0)
+}
+
+// Reports with diagnostic context keep each report's own snapshot while grouping under one issue,
+// and the CLI and SQL query both expose the stored context.
+func TestHangAndContext(t *testing.T) {
+	t.Parallel()
+	s := newServer(t)
+	cli := s.newKey("triage", "issues")
+
+	s.report(object{
+		"platform": "web", "version": "0.3.10",
+		"errors": []object{{
+			"kind": "hang", "type": "PlaybackSilent", "message": "Timer advancing with no decoded audio",
+			"place": "sound: Playback silent",
+			"context": object{
+				"audio":  object{"readyState": 4, "decodedBytesDelta": 0},
+				"events": []string{"-4.0s sound.playing", "-0.1s watchdog.silent"},
+			},
+		}},
+	})
+	// A second occurrence with different diagnostic values still belongs to the same issue.
+	s.report(object{
+		"platform": "web", "version": "0.3.10",
+		"errors": []object{{
+			"kind": "hang", "type": "PlaybackSilent", "message": "Timer advancing with no decoded audio",
+			"place": "sound: Playback silent",
+			"context": object{
+				"audio": object{"readyState": 3, "decodedBytesDelta": 0},
+			},
+		}},
+	})
+
+	issues := read[[]issue](s, "/api/issues?state=open")
+	expect(t, "grouped into one issue", len(issues), 1)
+	expect(t, "kind", issues[0].Kind, "hang")
+	expect(t, "count", issues[0].Count, 2)
+
+	one := read[detail](s, "/api/issues/"+itoa(issues[0].ID))
+	expect(t, "reports kept", len(one.Reports), 2)
+	latestAudio, ok := one.Reports[0].Context["audio"].(map[string]any)
+	expect(t, "latest audio map", ok, true)
+	expect[any](t, "latest readyState", latestAudio["readyState"], float64(3))
+	olderAudio, ok := one.Reports[1].Context["audio"].(map[string]any)
+	expect(t, "older audio map", ok, true)
+	expect[any](t, "older readyState", olderAudio["readyState"], float64(4))
+
+	shown := s.run(s.as(cli), "show", itoa(issues[0].ID))
+	expectContains(t, "cli kind", shown, "hang: PlaybackSilent")
+	expectContains(t, "cli context", shown, "Context:")
+	expectContains(t, "cli context field", shown, `"readyState": 3`)
+
+	queried := s.run(s.as(cli), "sql",
+		"SELECT json_extract(context, '$.audio.readyState') FROM reports WHERE context IS NOT '' ORDER BY id")
+	expectContains(t, "sql json_extract", queried, "4")
+	expectContains(t, "sql json_extract", queried, "3")
 }

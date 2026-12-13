@@ -1,6 +1,7 @@
 package remote
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -110,18 +111,19 @@ type frame struct {
 }
 
 type report struct {
-	Received time.Time `json:"received"`
-	Source   string    `json:"source"`
-	Platform string    `json:"platform"`
-	Version  string    `json:"version"`
-	Build    string    `json:"build"`
-	System   string    `json:"system"`
-	Handled  bool      `json:"handled"`
-	Message  string    `json:"message"`
-	Place    string    `json:"place"`
-	Stack    string    `json:"stack"`
-	Frames   []frame   `json:"frames"`
-	Count    int       `json:"count"`
+	Received time.Time       `json:"received"`
+	Source   string          `json:"source"`
+	Platform string          `json:"platform"`
+	Version  string          `json:"version"`
+	Build    string          `json:"build"`
+	System   string          `json:"system"`
+	Handled  bool            `json:"handled"`
+	Message  string          `json:"message"`
+	Place    string          `json:"place"`
+	Stack    string          `json:"stack"`
+	Frames   []frame         `json:"frames"`
+	Count    int             `json:"count"`
+	Context  json.RawMessage `json:"context,omitempty"`
 }
 
 type build struct {
@@ -289,6 +291,12 @@ func describeLatest(text *strings.Builder, read *detail) {
 			where += "  (no source map)"
 		}
 		fmt.Fprintf(text, "  %s  %s\n", each.Function, where)
+	}
+	if len(latest.Context) > 0 {
+		var pretty bytes.Buffer
+		if err := json.Indent(&pretty, latest.Context, "  ", "  "); err == nil {
+			fmt.Fprintf(text, "\nContext:\n  %s\n", pretty.String())
+		}
 	}
 	fmt.Fprintf(text, "\nLatest reports:\n")
 	for i := range min(len(read.Reports), shownReports) {

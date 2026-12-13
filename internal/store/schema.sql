@@ -96,7 +96,9 @@ CREATE TABLE IF NOT EXISTS reports (
   stack TEXT NOT NULL,
   -- JSON: the stack's frames, readable where symbols were at hand.
   frames TEXT NOT NULL,
-  count INTEGER NOT NULL
+  count INTEGER NOT NULL,
+  -- Optional JSON object with diagnostic details captured when the fault occurred.
+  context TEXT NOT NULL DEFAULT ''
 ) STRICT;
 CREATE INDEX IF NOT EXISTS reports_by_issue ON reports (issue, id);
 

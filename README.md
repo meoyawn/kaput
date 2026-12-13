@@ -65,7 +65,7 @@ dependencies:
     git:
       url: https://github.com/meoyawn/kaput.git
       path: sdk/dart
-      ref: v0.2.0
+      ref: v0.3.0
 ```
 
 ```dart
@@ -86,7 +86,7 @@ Deduplicates repeated errors with a count (sent at most once per minute). Pass `
 ### Browser & JavaScript runtimes
 
 ```sh
-pnpm add "github:meoyawn/kaput#v0.2.0&path:/sdk/browser"
+pnpm add "github:meoyawn/kaput#v0.3.0&path:/sdk/browser"
 ```
 
 ```ts

@@ -239,6 +239,7 @@ type detail struct {
 		Handled  bool
 		Frames   []frame
 		Count    int
+		Context  map[string]any
 	}
 	Builds map[string]struct{ Revision, Repository string }
 }

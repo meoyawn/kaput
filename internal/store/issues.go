@@ -66,6 +66,8 @@ type Report struct {
 	Frames   []stack.Frame `json:"frames"`
 	// Count is how many times it happened before the sender told.
 	Count int `json:"count"`
+	// Context is an optional JSON object of diagnostic details captured when the fault occurred.
+	Context json.RawMessage `json:"context,omitempty"`
 }
 
 // Fault is what places a report in an issue.
@@ -137,10 +139,11 @@ func (s *Store) file(
 ) error {
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO reports (issue, received, source, platform, version, build, system, handled, message, place,
-			stack, frames, count)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			stack, frames, count, context)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		issue, now.Unix(), report.Source, report.Platform.value, report.Version, report.Build, report.System,
-		report.Handled, report.Message, report.Place, report.Stack, frames, report.Count); err != nil {
+		report.Handled, report.Message, report.Place, report.Stack, frames, report.Count,
+		string(report.Context)); err != nil {
 		return fmt.Errorf("save report: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, `
@@ -333,17 +336,7 @@ func (s *Store) Issue(ctx context.Context, id int64) (*Detail, error) {
 		return nil, err
 	}
 	detail := &Detail{Issue: *issue, Builds: map[string]Build{}}
-	for column, into := range map[string]*[]Tally{
-		"platform": &detail.Platforms, "source": &detail.Sources, "version": &detail.Versions,
-	} {
-		query := `SELECT ` + column + `, sum(count) FROM tallies WHERE issue IS ? GROUP BY 1 ORDER BY 2 DESC, 1`
-		if *into, err = s.tallies(ctx, query, id); err != nil {
-			return nil, err
-		}
-	}
-	if detail.Days, err = s.tallies(ctx, `SELECT day, count FROM (
-		SELECT day, sum(count) AS count FROM tallies WHERE issue IS ? GROUP BY 1 ORDER BY 1 DESC LIMIT ?
-	) ORDER BY 1`, id, tallyDays); err != nil {
+	if err := s.issueTallies(ctx, detail, id); err != nil {
 		return nil, err
 	}
 	if detail.Reports, err = s.reports(ctx, id); err != nil {
@@ -366,8 +359,27 @@ func (s *Store) Issue(ctx context.Context, id int64) (*Detail, error) {
 	return detail, nil
 }
 
-func (s *Store) tallies(ctx context.Context, query string, args ...any) ([]Tally, error) {
-	rows, err := s.db.QueryContext(ctx, query, args...)
+func (s *Store) issueTallies(ctx context.Context, detail *Detail, id int64) error {
+	var err error
+	if detail.Platforms, err = readTallies(s.db.QueryContext(ctx,
+		"SELECT platform, sum(count) FROM tallies WHERE issue IS ? GROUP BY 1 ORDER BY 2 DESC, 1", id)); err != nil {
+		return err
+	}
+	if detail.Sources, err = readTallies(s.db.QueryContext(ctx,
+		"SELECT source, sum(count) FROM tallies WHERE issue IS ? GROUP BY 1 ORDER BY 2 DESC, 1", id)); err != nil {
+		return err
+	}
+	if detail.Versions, err = readTallies(s.db.QueryContext(ctx,
+		"SELECT version, sum(count) FROM tallies WHERE issue IS ? GROUP BY 1 ORDER BY 2 DESC, 1", id)); err != nil {
+		return err
+	}
+	detail.Days, err = readTallies(s.db.QueryContext(ctx, `SELECT day, count FROM (
+		SELECT day, sum(count) AS count FROM tallies WHERE issue IS ? GROUP BY 1 ORDER BY 1 DESC LIMIT ?
+	) ORDER BY 1`, id, tallyDays))
+	return err
+}
+
+func readTallies(rows *sql.Rows, err error) ([]Tally, error) {
 	if err != nil {
 		return nil, fmt.Errorf("count reports: %w", err)
 	}
@@ -385,7 +397,8 @@ func (s *Store) tallies(ctx context.Context, query string, args ...any) ([]Tally
 
 func (s *Store) reports(ctx context.Context, issue int64) ([]Report, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, received, source, platform, version, build, system, handled, message, place, stack, frames, count
+		SELECT id, received, source, platform, version, build, system, handled, message, place, stack, frames,
+			count, context
 		FROM reports WHERE issue IS ? ORDER BY id DESC`, issue)
 	if err != nil {
 		return nil, fmt.Errorf("list reports of issue %d: %w", issue, err)
@@ -395,14 +408,18 @@ func (s *Store) reports(ctx context.Context, issue int64) ([]Report, error) {
 	for rows.Next() {
 		var each Report
 		var received int64
-		var frames string
+		var frames, rawContext string
 		if err := rows.Scan(&each.ID, &received, &each.Source, &each.Platform.value, &each.Version, &each.Build,
-			&each.System, &each.Handled, &each.Message, &each.Place, &each.Stack, &frames, &each.Count); err != nil {
+			&each.System, &each.Handled, &each.Message, &each.Place, &each.Stack, &frames, &each.Count,
+			&rawContext); err != nil {
 			return nil, fmt.Errorf("read report: %w", err)
 		}
 		each.Received = time.Unix(received, 0).UTC()
 		if err := json.Unmarshal([]byte(frames), &each.Frames); err != nil {
 			return nil, fmt.Errorf("read frames of report %d: %w", each.ID, err)
+		}
+		if rawContext != "" {
+			each.Context = json.RawMessage(rawContext)
 		}
 		all = append(all, each)
 	}

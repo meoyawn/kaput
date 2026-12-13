@@ -50,6 +50,13 @@ linters:
     cyclop:
       max-complexity: 12
       package-average: 8
+    gocritic:
+      enabled-checks:
+        - ruleguard
+      settings:
+        ruleguard:
+          failOn: all
+          rules: "${base-path}/ruleguard.go"
   exclusions:
     generated: strict
     warn-unused: true

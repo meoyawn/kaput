@@ -146,6 +146,14 @@ function Reports(props: {
             </Show>
             <Stack report={shown()} build={props.builds[shown().build]} />
           </section>
+          <Show when={shown().context && Object.keys(shown().context!).length > 0}>
+            <section>
+              <h2>Context</h2>
+              <pre class="context">
+                {JSON.stringify(shown().context, null, 2)}
+              </pre>
+            </section>
+          </Show>
           <section>
             <h2>Latest reports</h2>
             <ul class="reports">

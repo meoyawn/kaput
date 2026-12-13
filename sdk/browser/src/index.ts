@@ -2,7 +2,7 @@
 // (`POST /v1/reports` of its openapi.yaml). No dependencies, and nothing that
 // says who uses it: no cookie, no ID. What a message may say of them is the
 // program's to cut out, with `scrub`.
-import type { Platform, Report, ReportedError } from "./gen/types.ts"
+import type { Kind, Platform, Report, ReportedError } from "./gen/types.ts"
 
 export type Options = {
   /** The server's origin, such as `https://errors.example.com`. */
@@ -33,6 +33,10 @@ export type Options = {
 export type ReportOptions = {
   /** False for an error nothing caught. Default: true. */
   handled?: boolean
+  /** Error, crash, or hang. Default: `error`. */
+  kind?: Kind
+  /** Optional structured diagnostic snapshot (up to 16 KiB as JSON). */
+  context?: { [key: string]: unknown }
 }
 
 export type Kaput = {
@@ -51,9 +55,37 @@ const TYPE = 100
 const MESSAGE = 500
 const PLACE = 200
 const STACK = 16000
+const CONTEXT = 16000
 
 const cut = (text: string, length: number) =>
   text.length <= length ? text : `${text.slice(0, length - 1)}…`
+
+function utf8Length(text: string): number {
+  return new TextEncoder().encode(text).length
+}
+
+/** Keeps only JSON-safe entries and trims oversized context objects to {@link CONTEXT} UTF-8 bytes. */
+function boundContext(
+  context: { [key: string]: unknown } | undefined,
+): { [key: string]: unknown } | undefined {
+  if (!context || typeof context !== "object" || Array.isArray(context))
+    return undefined
+  let parsed: { [key: string]: unknown }
+  try {
+    const serialized = JSON.stringify(context)
+    if (!serialized || serialized === "{}") return undefined
+    parsed = JSON.parse(serialized) as { [key: string]: unknown }
+    if (utf8Length(serialized) <= CONTEXT) return parsed
+  } catch {
+    return undefined
+  }
+  const fitted: { [key: string]: unknown } = {}
+  for (const [key, value] of Object.entries(parsed)) {
+    fitted[key] = value
+    if (utf8Length(JSON.stringify(fitted)) > CONTEXT) delete fitted[key]
+  }
+  return Object.keys(fitted).length > 0 ? fitted : undefined
+}
 
 const firstLine = (text: string) => (text.split("\n")[0] ?? "").trim()
 
@@ -74,7 +106,13 @@ export function kaput(options: Options): Kaput {
   let sent = 0
   let closed = false
 
-  function add(error: unknown, place: string | undefined, handled: boolean) {
+  function add(
+    error: unknown,
+    place: string | undefined,
+    handled: boolean,
+    kind?: Kind,
+    context?: { [key: string]: unknown },
+  ) {
     if (closed || !allowed()) return
     const known = error instanceof Error
     const type = cut(
@@ -83,7 +121,10 @@ export function kaput(options: Options): Kaput {
       TYPE,
     )
     const said = scrub(known ? error.message : String(error))
+    const effectiveKind = kind && kind !== "error" ? kind : undefined
+    const cleanContext = boundContext(context)
     const report: ReportedError = {
+      ...(effectiveKind ? { kind: effectiveKind } : {}),
       type,
       ...(said && said !== type ? { message: cut(said, MESSAGE) } : {}),
       ...(place ? { place: cut(scrub(place), PLACE) } : {}),
@@ -91,11 +132,16 @@ export function kaput(options: Options): Kaput {
         ? { stack: cut(withoutQueries(error.stack), STACK) }
         : {}),
       ...(handled ? {} : { handled: false }),
+      ...(cleanContext ? { context: cleanContext } : {}),
     }
-    const key = `${report.type}\n${report.place}\n${report.message}\n${handled}`
+    const key = `${effectiveKind ?? ""}\n${report.type}\n${report.place}\n${report.message}\n${handled}`
     const before = waiting.get(key)
-    if (before) before.count = (before.count ?? 1) + 1
-    else if (waiting.size < MOST_WAITING) waiting.set(key, report)
+    if (before) {
+      before.count = (before.count ?? 1) + 1
+      if (cleanContext) before.context = cleanContext
+    } else if (waiting.size < MOST_WAITING) {
+      waiting.set(key, report)
+    }
     schedule()
   }
 
@@ -172,7 +218,13 @@ export function kaput(options: Options): Kaput {
 
   return {
     report: (error, place, reportOptions) =>
-      add(error, place, reportOptions?.handled ?? true),
+      add(
+        error,
+        place,
+        reportOptions?.handled ?? true,
+        reportOptions?.kind,
+        reportOptions?.context,
+      ),
     flush,
     async close() {
       await flush()

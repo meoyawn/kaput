@@ -310,6 +310,7 @@ class Report implements PublicJsonValue {
 
 class ReportRead implements PublicJsonValue {
   final String build;
+  final Map<String, Object?>? context;
   final int count;
   final List<Frame> frames;
   final bool handled;
@@ -322,10 +323,11 @@ class ReportRead implements PublicJsonValue {
   final String stack;
   final String system;
   final String version;
-  const ReportRead({required this.build,required this.count,required this.frames,required this.handled,required this.id,required this.message,required this.place,required this.platform,required this.received,required this.source,required this.stack,required this.system,required this.version,});
+  const ReportRead({required this.build,this.context,required this.count,required this.frames,required this.handled,required this.id,required this.message,required this.place,required this.platform,required this.received,required this.source,required this.stack,required this.system,required this.version,});
   factory ReportRead.fromJson(Object? raw) {
     final map = expectPublicMap(raw);
     final build = expectPublicString(requirePublicField(map,"build"));
+    final context = (map["context"] == null ? null : expectPublicMap(map["context"]));
     final count = expectPublicInt(requirePublicField(map,"count"));
     final frames = expectPublicList(requirePublicField(map,"frames")).map((item) => Frame.fromJson(item)).toList();
     final handled = expectPublicBool(requirePublicField(map,"handled"));
@@ -338,12 +340,13 @@ class ReportRead implements PublicJsonValue {
     final stack = expectPublicString(requirePublicField(map,"stack"));
     final system = expectPublicString(requirePublicField(map,"system"));
     final version = expectPublicString(requirePublicField(map,"version"));
-    return ReportRead(build: build,count: count,frames: frames,handled: handled,id: id,message: message,place: place,platform: platform,received: received,source: source,stack: stack,system: system,version: version,);
+    return ReportRead(build: build,context: context,count: count,frames: frames,handled: handled,id: id,message: message,place: place,platform: platform,received: received,source: source,stack: stack,system: system,version: version,);
   }
-  @override Map<String, Object?> toJson() => {"build": encodePublicJson(build),"count": encodePublicJson(count),"frames": encodePublicJson(frames),"handled": encodePublicJson(handled),"id": encodePublicJson(id),"message": encodePublicJson(message),"place": encodePublicJson(place),"platform": encodePublicJson(platform),"received": encodePublicJson(received),"source": encodePublicJson(source),"stack": encodePublicJson(stack),"system": encodePublicJson(system),"version": encodePublicJson(version),};
+  @override Map<String, Object?> toJson() => {"build": encodePublicJson(build),if (context != null) "context": encodePublicJson(context),"count": encodePublicJson(count),"frames": encodePublicJson(frames),"handled": encodePublicJson(handled),"id": encodePublicJson(id),"message": encodePublicJson(message),"place": encodePublicJson(place),"platform": encodePublicJson(platform),"received": encodePublicJson(received),"source": encodePublicJson(source),"stack": encodePublicJson(stack),"system": encodePublicJson(system),"version": encodePublicJson(version),};
 }
 
 class ReportedError implements PublicJsonValue {
+  final Map<String, Object?>? context;
   final int? count;
   final bool? handled;
   final Kind? kind;
@@ -351,9 +354,10 @@ class ReportedError implements PublicJsonValue {
   final String? place;
   final String? stack;
   final String type;
-  const ReportedError({this.count,this.handled,this.kind,this.message,this.place,this.stack,required this.type,});
+  const ReportedError({this.context,this.count,this.handled,this.kind,this.message,this.place,this.stack,required this.type,});
   factory ReportedError.fromJson(Object? raw) {
     final map = expectPublicMap(raw);
+    final context = (map["context"] == null ? null : expectPublicMap(map["context"]));
     final count = (map["count"] == null ? null : expectPublicInt(map["count"]));
     final handled = (map["handled"] == null ? null : expectPublicBool(map["handled"]));
     final kind = (map["kind"] == null ? null : Kind.fromJson(map["kind"]));
@@ -361,9 +365,9 @@ class ReportedError implements PublicJsonValue {
     final place = (map["place"] == null ? null : expectPublicString(map["place"]));
     final stack = (map["stack"] == null ? null : expectPublicString(map["stack"]));
     final type = expectPublicString(requirePublicField(map,"type"));
-    return ReportedError(count: count,handled: handled,kind: kind,message: message,place: place,stack: stack,type: type,);
+    return ReportedError(context: context,count: count,handled: handled,kind: kind,message: message,place: place,stack: stack,type: type,);
   }
-  @override Map<String, Object?> toJson() => {if (count != null) "count": encodePublicJson(count),if (handled != null) "handled": encodePublicJson(handled),if (kind != null) "kind": encodePublicJson(kind),if (message != null) "message": encodePublicJson(message),if (place != null) "place": encodePublicJson(place),if (stack != null) "stack": encodePublicJson(stack),"type": encodePublicJson(type),};
+  @override Map<String, Object?> toJson() => {if (context != null) "context": encodePublicJson(context),if (count != null) "count": encodePublicJson(count),if (handled != null) "handled": encodePublicJson(handled),if (kind != null) "kind": encodePublicJson(kind),if (message != null) "message": encodePublicJson(message),if (place != null) "place": encodePublicJson(place),if (stack != null) "stack": encodePublicJson(stack),"type": encodePublicJson(type),};
 }
 
 enum Scope implements PublicJsonValue {

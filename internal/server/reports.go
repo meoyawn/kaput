@@ -1,9 +1,12 @@
 package server
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/meoyawn/kaput/internal/stack"
 	"github.com/meoyawn/kaput/internal/store"
@@ -20,6 +23,7 @@ const (
 	maxMessage    = 500
 	maxPlace      = 200
 	maxStack      = 16000
+	maxContext    = 16000
 	maxCount      = 100000
 	defaultSource = "app"
 )
@@ -60,8 +64,9 @@ type errorBody struct {
 	Place   string `json:"place"`
 	Stack   string `json:"stack"`
 	// Handled is false for an error nothing caught; absent, it was caught.
-	Handled *bool `json:"handled"`
-	Count   int   `json:"count"`
+	Handled *bool           `json:"handled"`
+	Count   int             `json:"count"`
+	Context json.RawMessage `json:"context"`
 }
 
 func (s *Server) takeReport(_ http.ResponseWriter, r *http.Request) (any, error) {
@@ -96,50 +101,67 @@ func checkReport(body *reportBody) (store.Platform, error) {
 	if body.Source == "" {
 		body.Source = defaultSource
 	}
-	for name, field := range map[string]struct {
-		value string
-		most  int
-	}{
-		"source": {body.Source, maxSource}, "version": {body.Version, maxVersion}, "build": {body.Build, maxBuild},
-		"system": {body.System, maxSystem},
-	} {
-		if len(field.value) > field.most {
-			return platform, refuse(http.StatusBadRequest, "%s is longer than %d bytes", name, field.most)
-		}
+	body.Source = truncateUTF8(body.Source, maxSource)
+	body.Version = truncateUTF8(body.Version, maxVersion)
+	body.Build = truncateUTF8(body.Build, maxBuild)
+	body.System = truncateUTF8(body.System, maxSystem)
+	if len(body.Errors) == 0 {
+		return platform, refuse(http.StatusBadRequest, "errors must hold at least 1 error")
 	}
-	if len(body.Errors) == 0 || len(body.Errors) > maxErrors {
-		return platform, refuse(http.StatusBadRequest, "errors must hold 1 to %d", maxErrors)
+	if len(body.Errors) > maxErrors {
+		body.Errors = body.Errors[:maxErrors]
 	}
 	for i := range body.Errors {
-		if err := checkError(i, &body.Errors[i]); err != nil {
+		if err := normalizeError(i, &body.Errors[i]); err != nil {
 			return platform, err
 		}
 	}
 	return platform, nil
 }
 
-func checkError(index int, body *errorBody) error {
+func normalizeError(index int, body *errorBody) error {
 	if body.Type == "" {
 		return refuse(http.StatusBadRequest, "errors[%d].type is empty", index)
 	}
-	for name, field := range map[string]struct {
-		value string
-		most  int
-	}{
-		"type": {body.Type, maxType}, "message": {body.Message, maxMessage}, "place": {body.Place, maxPlace},
-		"stack": {body.Stack, maxStack},
-	} {
-		if len(field.value) > field.most {
-			return refuse(http.StatusBadRequest, "errors[%d].%s is longer than %d bytes", index, name, field.most)
-		}
+	body.Type = truncateUTF8(body.Type, maxType)
+	body.Message = truncateUTF8(body.Message, maxMessage)
+	body.Place = truncateUTF8(body.Place, maxPlace)
+	body.Stack = truncateUTF8(body.Stack, maxStack)
+	body.Count = min(max(body.Count, 1), maxCount)
+	if kind, err := store.NewKindFromValue(body.Kind); err == nil {
+		body.Kind = kind.String()
+	} else {
+		body.Kind = store.KindError().String()
 	}
-	if body.Count < 0 || body.Count > maxCount {
-		return refuse(http.StatusBadRequest, "errors[%d].count %d is not between 1 and %d", index, body.Count, maxCount)
-	}
-	if _, err := store.NewKindFromValue(body.Kind); err != nil {
-		return refuse(http.StatusBadRequest, "errors[%d]: %v", index, err)
-	}
+	body.Context = normalizeContext(body.Context)
 	return nil
+}
+
+func normalizeContext(raw json.RawMessage) json.RawMessage {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return nil
+	}
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, trimmed); err != nil {
+		return nil
+	}
+	if compact.Len() > maxContext || compact.String() == "{}" {
+		return nil
+	}
+	return compact.Bytes()
+}
+
+// truncateUTF8 shortens text to at most limit bytes without splitting a UTF-8 rune.
+func truncateUTF8(text string, limit int) string {
+	if len(text) <= limit {
+		return text
+	}
+	cut := limit
+	for cut > 0 && !utf8.RuneStart(text[cut]) {
+		cut--
+	}
+	return text[:cut]
 }
 
 // file reads one error's stack, makes it readable and puts it in its issue.
@@ -168,7 +190,7 @@ func (s *Server) file(r *http.Request, body *reportBody, platform store.Platform
 	_, err = s.store.Record(r.Context(), fault, &store.Report{
 		Source: body.Source, Platform: platform, Version: body.Version, Build: body.Build, System: body.System,
 		Handled: each.Handled == nil || *each.Handled, Message: each.Message, Place: each.Place, Stack: each.Stack,
-		Frames: frames, Count: max(each.Count, 1),
+		Frames: frames, Count: max(each.Count, 1), Context: each.Context,
 	})
 	return err
 }

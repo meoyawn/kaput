@@ -55,6 +55,7 @@ func Open(ctx context.Context, directory string) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open database in %q: %w", directory, err)
 	}
+	//nolint:gocritic // Embedded compile-time schema.sql.
 	if _, err := db.ExecContext(ctx, schema); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("create schema: %w", err)
@@ -72,17 +73,36 @@ func Open(ctx context.Context, directory string) (*Store, error) {
 	return &Store{db: db, reader: reader, directory: directory, now: time.Now}, nil
 }
 
+func hasColumn(ctx context.Context, db *sql.DB, table, column string) (bool, error) {
+	var exists bool
+	err := db.QueryRowContext(ctx,
+		"SELECT EXISTS (SELECT 1 FROM pragma_table_info(?) WHERE name IS ?)", table, column).
+		Scan(&exists)
+	if err != nil {
+		return false, fmt.Errorf("check %s.%s: %w", table, column, err)
+	}
+	return exists, nil
+}
+
 func migrate(ctx context.Context, db *sql.DB) error {
-	var hasSource bool
-	if err := db.QueryRowContext(ctx,
-		"SELECT EXISTS (SELECT 1 FROM pragma_table_info('builds') WHERE name IS 'source')").
-		Scan(&hasSource); err != nil {
-		return fmt.Errorf("check builds.source: %w", err)
+	hasSource, err := hasColumn(ctx, db, "builds", "source")
+	if err != nil {
+		return err
 	}
 	if !hasSource {
 		if _, err := db.ExecContext(ctx,
 			"ALTER TABLE builds ADD COLUMN source TEXT NOT NULL DEFAULT 'app'"); err != nil {
 			return fmt.Errorf("add builds.source: %w", err)
+		}
+	}
+	hasContext, err := hasColumn(ctx, db, "reports", "context")
+	if err != nil {
+		return err
+	}
+	if !hasContext {
+		if _, err := db.ExecContext(ctx,
+			"ALTER TABLE reports ADD COLUMN context TEXT NOT NULL DEFAULT ''"); err != nil {
+			return fmt.Errorf("add reports.context: %w", err)
 		}
 	}
 	return nil
@@ -108,6 +128,7 @@ type Table struct {
 func (s *Store) Query(ctx context.Context, query string) (*Table, error) {
 	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
 	defer cancel()
+	//nolint:gocritic // Runs user read-only SQL on mode=ro with query_only(ON).
 	rows, err := s.reader.QueryContext(ctx, query)
 	if err != nil {
 		return nil, &QueryError{err}

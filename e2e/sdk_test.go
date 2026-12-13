@@ -41,6 +41,19 @@ func TestDartSDK(t *testing.T) {
 	expect(t, "version", one.Reports[0].Version, "1.2.3")
 	expect(t, "build", one.Reports[0].Build, "abc1234")
 	expect(t, "platform", one.Reports[0].Platform, "linux")
+
+	// A hang report with diagnostic context uses the same Dart SDK.
+	s.example("../sdk/dart", "dart", "run", "example/hang.dart")
+	all := read[[]issue](s, "/api/issues")
+	expect(t, "issues with hang", len(all), 2)
+	hang := all[0]
+	if hang.Kind != "hang" {
+		hang = all[1]
+	}
+	expect(t, "hang kind", hang.Kind, "hang")
+	expect(t, "hang type", hang.Type, "PlaybackSilent")
+	hangDetail := read[detail](s, "/api/issues/"+itoa(hang.ID))
+	expect(t, "hang context reason", hangDetail.Reports[0].Context["reason"], "audio_silent")
 }
 
 // The browser SDK's reports read the same, with V8's frames.
@@ -75,14 +88,20 @@ func TestBrowserSDK(t *testing.T) {
 			system: "Node",
 			uncaught: false,
 		})
-		tracker.report(new RangeError("pool exhausted"), "POST /sync", { handled: false })
+		tracker.report(new RangeError("pool exhausted"), "POST /sync", {
+			handled: false,
+			kind: "hang",
+			context: { queueDepth: 12, state: "blocked" },
+		})
 		await tracker.close()
 	`)
 	backend := read[[]issue](s, "/api/issues?source=backend")
 	expect(t, "backend issue", len(backend), 1)
+	expect(t, "backend kind", backend[0].Kind, "hang")
 	expect(t, "backend type", backend[0].Type, "RangeError")
 	backendDetail := read[detail](s, "/api/issues/"+itoa(backend[0].ID))
 	expect(t, "backend platform", backendDetail.Reports[0].Platform, "linux")
 	expect(t, "backend system", backendDetail.Reports[0].System, "Node")
 	expect(t, "backend handled", backendDetail.Reports[0].Handled, false)
+	expect(t, "backend context state", backendDetail.Reports[0].Context["state"], "blocked")
 }

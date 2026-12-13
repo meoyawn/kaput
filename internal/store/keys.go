@@ -135,16 +135,17 @@ func (s *Store) KeyScope(ctx context.Context, secret string) (Scope, error) {
 
 // DeleteAPIKey revokes a key.
 func (s *Store) DeleteAPIKey(ctx context.Context, id int64) error {
-	return s.deleteOne(ctx, "DELETE FROM keys WHERE id IS ?", id)
+	result, err := s.db.ExecContext(ctx, "DELETE FROM keys WHERE id IS ?", id)
+	return expectDeleted(result, err)
 }
 
 // DeleteOwnAPIKey revokes the key a secret is: a command line signing itself out.
 func (s *Store) DeleteOwnAPIKey(ctx context.Context, secret string) error {
-	return s.deleteOne(ctx, "DELETE FROM keys WHERE digest IS ?", digest(secret))
+	result, err := s.db.ExecContext(ctx, "DELETE FROM keys WHERE digest IS ?", digest(secret))
+	return expectDeleted(result, err)
 }
 
-func (s *Store) deleteOne(ctx context.Context, query string, args ...any) error {
-	result, err := s.db.ExecContext(ctx, query, args...)
+func expectDeleted(result sql.Result, err error) error {
 	if err != nil {
 		return fmt.Errorf("delete: %w", err)
 	}
@@ -204,7 +205,8 @@ func (s *Store) ApproveLogin(ctx context.Context, id string) error {
 
 // RefuseLogin drops a pending sign-in.
 func (s *Store) RefuseLogin(ctx context.Context, id string) error {
-	return s.deleteOne(ctx, "DELETE FROM logins WHERE id IS ?", id)
+	result, err := s.db.ExecContext(ctx, "DELETE FROM logins WHERE id IS ?", id)
+	return expectDeleted(result, err)
 }
 
 // LoginWaits says whether a command line's sign-in is still unanswered.
@@ -221,10 +223,11 @@ func (s *Store) LoginWaits(ctx context.Context, secret string) (bool, error) {
 // Sweep deletes what has expired.
 func (s *Store) Sweep(ctx context.Context) error {
 	now := s.now().Unix()
-	for _, query := range []string{"DELETE FROM sessions WHERE expires < ?", "DELETE FROM logins WHERE expires < ?"} {
-		if _, err := s.db.ExecContext(ctx, query, now); err != nil {
-			return fmt.Errorf("sweep: %w", err)
-		}
+	if _, err := s.db.ExecContext(ctx, "DELETE FROM sessions WHERE expires < ?", now); err != nil {
+		return fmt.Errorf("sweep: %w", err)
+	}
+	if _, err := s.db.ExecContext(ctx, "DELETE FROM logins WHERE expires < ?", now); err != nil {
+		return fmt.Errorf("sweep: %w", err)
 	}
 	return nil
 }

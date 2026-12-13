@@ -3,6 +3,7 @@ module github.com/meoyawn/kaput
 go 1.27.4
 
 require (
+	github.com/quasilyte/go-ruleguard/dsl v0.3.23
 	golang.org/x/sync v0.25.0
 	golang.org/x/time v0.16.0
 	modernc.org/sqlite v1.63.0

@@ -99,6 +99,7 @@ export interface Report {
 }
 export interface ReportRead {
     build: string;
+    context?: { [key: string]: unknown };
     count: number;
     frames: readonly Frame[];
     handled: boolean;
@@ -113,6 +114,7 @@ export interface ReportRead {
     version: string;
 }
 export interface ReportedError {
+    context?: { [key: string]: unknown };
     count?: number;
     handled?: boolean;
     kind?: Kind;

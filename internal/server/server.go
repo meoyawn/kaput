@@ -228,12 +228,11 @@ func fail(w http.ResponseWriter, status int, message string) {
 	_ = json.NewEncoder(w).Encode(refusal{Error: message})
 }
 
-// decode reads a request's JSON body into a value.
+// decode reads a request's JSON body into a value, ignoring unknown fields so
+// newer SDKs and clients keep working against older servers.
 func decode[T any](r *http.Request) (T, error) {
 	var into T
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&into); err != nil {
+	if err := json.NewDecoder(r.Body).Decode(&into); err != nil {
 		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 			return into, err
 		}

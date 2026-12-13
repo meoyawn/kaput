@@ -1,6 +1,6 @@
 name: kaput
 description: Reports the errors a Dart or Flutter program runs into to a kaput server.
-version: 0.2.0
+version: 0.3.0
 repository: https://github.com/meoyawn/kaput
 publish_to: none
 

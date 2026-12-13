@@ -590,6 +590,13 @@ components:
           maximum: 100000
           default: 1
           description: How many times it happened since the sender last told of it.
+        context:
+          type: object
+          additionalProperties: true
+          description: >-
+            Optional structured diagnostic snapshot (such as playback state, buffer health, or recent
+            events) captured when the fault occurred, up to 16 KiB as JSON. Must carry nothing that
+            identifies a person or what they look at.
     Frame:
       type: object
       required: [function, file, line, column]
@@ -767,6 +774,10 @@ components:
             $ref: "#/components/schemas/Frame"
         count:
           type: integer
+        context:
+          type: object
+          additionalProperties: true
+          description: Structured diagnostic snapshot sent with the report, when present.
     BuildInput:
       type: object
       required: [platform]

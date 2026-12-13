@@ -67,8 +67,14 @@ func checkBuild(body *buildBody) (store.Platform, error) {
 	if body.Source == "" {
 		body.Source = defaultSource
 	}
-	if len(body.Source) > maxSource || len(body.Version) > maxVersion || len(body.Revision) > maxRevision ||
-		len(body.Repository) > maxRepository || len(body.Roots) > maxRoots || body.Patch < 0 {
+	body.Source = truncateUTF8(body.Source, maxSource)
+	body.Version = truncateUTF8(body.Version, maxVersion)
+	body.Revision = truncateUTF8(body.Revision, maxRevision)
+	body.Repository = truncateUTF8(body.Repository, maxRepository)
+	if body.Patch < 0 {
+		body.Patch = 0
+	}
+	if len(body.Roots) > maxRoots {
 		return platform, refuse(http.StatusBadRequest, "a field of the build is too long")
 	}
 	if body.Roots == nil {

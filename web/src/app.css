@@ -494,6 +494,13 @@ input {
   overflow-x: auto;
 }
 
+.context {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
 .stack li {
   display: flex;
   flex-wrap: wrap;
