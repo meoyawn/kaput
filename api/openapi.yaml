@@ -172,8 +172,10 @@ paths:
       tags: [read]
       summary: Mark an issue fixed, ignored or open
       description: >-
-        A fixed issue remembers the newest version it was seen in, and a report from a newer version
-        reopens it. An ignored issue stays ignored.
+        A fixed issue remembers the newest known version (across builds and issues, or the given
+        fixedIn version) when marked fixed, so lagging installs on that version or older do not
+        reopen it; a report from a newer version or patch reopens it. An ignored issue stays
+        ignored.
       security:
         - key: []
         - cookie: []
@@ -189,6 +191,10 @@ paths:
               properties:
                 state:
                   $ref: "#/components/schemas/State"
+                fixedIn:
+                  type: string
+                  maxLength: 40
+                  description: Optional cutoff version for `fixed`; defaults to the newest known version.
       responses:
         "204":
           description: Moved.
@@ -646,7 +652,7 @@ components:
           $ref: "#/components/schemas/State"
         fixedIn:
           type: string
-          description: The newest version it was seen in when marked fixed.
+          description: The highest version (and patch) that stays fixed; a newer one reopens it.
         firstSeen:
           type: string
           format: date-time

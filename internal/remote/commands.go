@@ -317,9 +317,12 @@ func origin(each *report, builds map[string]build) string {
 }
 
 // Move marks an issue open, fixed or ignored.
-func (c *Client) Move(ctx context.Context, id int64, state string) error {
-	return c.send(ctx, http.MethodPost, "/api/issues/"+strconv.FormatInt(id, 10)+"/state",
-		map[string]string{"state": state}, nil)
+func (c *Client) Move(ctx context.Context, id int64, state, fixedIn string) error {
+	body := map[string]string{"state": state}
+	if fixedIn != "" {
+		body["fixedIn"] = fixedIn
+	}
+	return c.send(ctx, http.MethodPost, "/api/issues/"+strconv.FormatInt(id, 10)+"/state", body, nil)
 }
 
 // Builds prints the latest builds CI told of.

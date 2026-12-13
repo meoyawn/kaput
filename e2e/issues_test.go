@@ -84,6 +84,80 @@ func TestIssues(t *testing.T) {
 	expect(t, "stays ignored", read[detail](s, "/api/issues/"+itoa(signIn.ID)).State, "ignored")
 }
 
+// Closing an issue for a lagging install base (such as TestFlight or Android) uses the newest
+// version known across builds and issues, ignores lagging/unversioned reports, and still reopens
+// when a newer patch or release hits the fault.
+func TestFixedLaggingInstalls(t *testing.T) {
+	t.Parallel()
+	s := newServer(t)
+	ci := s.newKey("release workflow", "upload")
+	cli := s.newKey("triage", "issues")
+
+	// CI has already shipped 0.3.6 even though this issue was only reported on 0.3.0.
+	s.run(s.as(ci), "build", "web-036", "--platform", "web", "--version", "0.3.6", "--revision", "abc036")
+	s.report(object{"platform": "web", "version": "0.3.0", "errors": []object{
+		{"type": "InnertubeError", "place": "youtube: channel failed", "stack": dart("42")},
+	}})
+	// A newer version reports, then an older lagging Android install reports after it:
+	// lastVersion must stay monotonic and not downgrade to 0.3.3.
+	s.report(object{"platform": "ios", "version": "0.3.5", "errors": []object{
+		{"type": "InnertubeError", "place": "youtube: channel failed", "stack": dart("42")},
+	}})
+	s.report(object{"platform": "android", "version": "0.3.3", "errors": []object{
+		{"type": "InnertubeError", "place": "youtube: channel failed", "stack": dart("42")},
+	}})
+	expect(t, "monotonic last version", read[detail](s, "/api/issues/1").LastVersion, "0.3.5")
+
+	// Marking fixed uses the newest known version across the whole project (0.3.6), not 0.3.5.
+	expectContains(t, "fix", s.run(s.as(cli), "fix", "1"), "#1 is fixed")
+	expect(t, "fixed cutoff", read[detail](s, "/api/issues/1").FixedIn, "0.3.6")
+
+	// Lagging installs on 0.3.3, 0.3.5, 0.3.6, or an unversioned startup report do not reopen it.
+	for _, report := range []object{
+		{"platform": "android", "version": "0.3.3"},
+		{"platform": "ios", "version": "0.3.5"},
+		{"platform": "ios", "version": "0.3.6"},
+		{"platform": "ios", "version": ""},
+	} {
+		report["errors"] = []object{{"type": "InnertubeError", "stack": dart("42")}}
+		s.report(report)
+		expect(t, "stays fixed", read[detail](s, "/api/issues/1").State, "fixed")
+	}
+
+	// A Shorebird patch over 0.3.6 is newer than 0.3.6 and reopens the issue.
+	s.run(s.as(ci), "build", "ios-0.3.6-patch1", "--platform", "ios", "--version", "0.3.6", "--patch", "1",
+		"--revision", "def036p1")
+	s.report(object{"platform": "ios", "version": "0.3.6", "build": "ios-0.3.6-patch1", "errors": []object{
+		{"type": "InnertubeError", "stack": dart("42")},
+	}})
+	expect(t, "patch reopens", read[detail](s, "/api/issues/1").State, "open")
+	expect(t, "patch advances last version", read[detail](s, "/api/issues/1").LastVersion, "0.3.6-patch.1")
+
+	// Marking fixed again remembers 0.3.6-patch.1; unpatched 0.3.6 stays fixed, 0.3.7 reopens.
+	s.run(s.as(cli), "fix", "1")
+	expect(t, "fixed cutoff with patch", read[detail](s, "/api/issues/1").FixedIn, "0.3.6-patch.1")
+	s.report(object{"platform": "android", "version": "0.3.6", "errors": []object{
+		{"type": "InnertubeError", "stack": dart("42")},
+	}})
+	expect(t, "unpatched stays fixed", read[detail](s, "/api/issues/1").State, "fixed")
+	s.report(object{"platform": "android", "version": "0.3.7", "errors": []object{
+		{"type": "InnertubeError", "stack": dart("42")},
+	}})
+	expect(t, "next release reopens", read[detail](s, "/api/issues/1").State, "open")
+
+	// Explicit --version sets the cutoff directly (e.g. before CI finishes registering a build).
+	s.run(s.as(cli), "fix", "1", "--version", "0.4.0")
+	expect(t, "explicit fixed cutoff", read[detail](s, "/api/issues/1").FixedIn, "0.4.0")
+	s.report(object{"platform": "ios", "version": "0.4.0", "errors": []object{
+		{"type": "InnertubeError", "stack": dart("42")},
+	}})
+	expect(t, "at explicit cutoff stays fixed", read[detail](s, "/api/issues/1").State, "fixed")
+	s.report(object{"platform": "ios", "version": "0.4.1", "errors": []object{
+		{"type": "InnertubeError", "stack": dart("42")},
+	}})
+	expect(t, "above explicit cutoff reopens", read[detail](s, "/api/issues/1").State, "open")
+}
+
 func TestRefusedReports(t *testing.T) {
 	t.Parallel()
 	s := newServer(t)

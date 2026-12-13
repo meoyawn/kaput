@@ -69,7 +69,7 @@ CREATE TABLE IF NOT EXISTS issues (
   -- The first frame worth reading, as "function (file:line)".
   top TEXT NOT NULL,
   state TEXT NOT NULL,
-  -- The newest version seen when it was marked fixed; a newer one reopens it.
+  -- The highest version (and patch) that stays fixed; a newer one reopens it.
   fixed_in TEXT NOT NULL DEFAULT '',
   first_seen INTEGER NOT NULL,
   last_seen INTEGER NOT NULL,

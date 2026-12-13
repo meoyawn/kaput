@@ -38,7 +38,7 @@ Anywhere, as yourself:
   oops logout
   oops issues  [--state open|fixed|ignored|all] [--platform P] [--source S] [--search TEXT] [--json]
   oops show ID [--json]            an issue, its latest stack and reports
-  oops fix ID | ignore ID | reopen ID
+  oops fix ID [--version V] [--patch N] | ignore ID | reopen ID
   oops builds  [--json]
   oops sql 'SELECT ...' [--json]   read-only SQL over the SQLite schema (oops sql .schema prints it)
 
@@ -225,15 +225,23 @@ func onIssue(ctx context.Context, client *remote.Client, command string, given *
 		return fmt.Errorf("issue %q is not a number", given.rest[0])
 	}
 	state := store.StateOpen()
+	fixedIn := ""
 	switch command {
 	case "show":
 		return client.Issue(ctx, id, given.json, output)
 	case commandFix:
+		if given.patch < 0 {
+			return fmt.Errorf("patch %d is negative", given.patch)
+		}
+		if given.patch > 0 && given.version == "" {
+			return fmt.Errorf("--patch %d requires --version", given.patch)
+		}
 		state = store.StateFixed()
+		fixedIn = store.VersionWithPatch(given.version, given.patch)
 	case commandIgnore:
 		state = store.StateIgnored()
 	}
-	if err := client.Move(ctx, id, state.String()); err != nil {
+	if err := client.Move(ctx, id, state.String(), fixedIn); err != nil {
 		return err
 	}
 	_, err = fmt.Fprintf(output, "#%d is %s\n", id, state)

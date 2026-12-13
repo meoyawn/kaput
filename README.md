@@ -11,8 +11,8 @@ the build's commit. One installation is one project. Everything is kept in one S
 - **Readable web stacks**: JavaScript and WebAssembly frames, and dart2js's shortened type names,
   from source maps
 - **Builds**: a report names its build, and its frames open at that commit
-- **Fixed means fixed**: a report from a newer version reopens the issue, one from an old install
-  does not
+- **Fixed means fixed**: a report from a newer version or patch reopens the issue; lagging installs
+  on the fixed version or older do not
 - **Nothing about people**: no address is kept, and the SDKs send no ID of an install or a person
 - **A command line** to triage with, and read-only SQL for the question it has no command for
 - **SDKs** for Dart and Flutter, and for the browser, taken straight from this repository
@@ -67,7 +67,7 @@ dependencies:
     git:
       url: https://github.com/meoyawn/oops.git
       path: sdk/dart
-      ref: v0.1.1
+      ref: v0.1.2
 ```
 
 ```dart
@@ -92,7 +92,7 @@ program whether reports may go; `scrub` cuts out of a message what could say who
 ### Browser
 
 ```sh
-aube add "github:meoyawn/oops#v0.1.1&path:/sdk/browser"
+aube add "github:meoyawn/oops#v0.1.2&path:/sdk/browser"
 ```
 
 ```ts

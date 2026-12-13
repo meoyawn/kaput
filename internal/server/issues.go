@@ -87,16 +87,20 @@ func (s *Server) moveIssue(_ http.ResponseWriter, r *http.Request) (any, error) 
 		return nil, err
 	}
 	body, err := decode[struct {
-		State string `json:"state"`
+		State   string `json:"state"`
+		FixedIn string `json:"fixedIn"`
 	}](r)
 	if err != nil {
 		return nil, err
+	}
+	if len(body.FixedIn) > maxVersion {
+		return nil, refuse(http.StatusBadRequest, "fixedIn is longer than %d bytes", maxVersion)
 	}
 	state, err := store.NewStateFromValue(body.State)
 	if err != nil {
 		return nil, refuse(http.StatusBadRequest, "%v", err)
 	}
-	return done{}, s.store.SetState(r.Context(), id, state)
+	return done{}, s.store.SetState(r.Context(), id, state, body.FixedIn)
 }
 
 func (s *Server) listBuilds(_ http.ResponseWriter, r *http.Request) (any, error) {

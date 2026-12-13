@@ -104,26 +104,26 @@ func (s *Store) Record(ctx context.Context, fault Fault, report *Report) (int64,
 	now := s.now()
 	var id int64
 	err = s.transact(ctx, func(tx *sql.Tx) error {
-		var state, fixedIn string
-		err := tx.QueryRowContext(ctx, `
+		effective, err := effectiveVersion(ctx, tx, report.Version, report.Build)
+		if err != nil {
+			return err
+		}
+		var state, fixedIn, lastVersion string
+		err = tx.QueryRowContext(ctx, `
 			INSERT INTO issues (fingerprint, kind, type, message, place, top, state, first_seen, last_seen,
 				first_version, last_version, count)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT (fingerprint) DO UPDATE SET
 				last_seen = excluded.last_seen, count = count + excluded.count, message = excluded.message,
-				place = excluded.place, top = excluded.top,
-				last_version = CASE WHEN excluded.last_version IS '' THEN last_version ELSE excluded.last_version END
-			RETURNING id, state, fixed_in`,
+				place = excluded.place, top = excluded.top
+			RETURNING id, state, fixed_in, last_version`,
 			fault.Fingerprint, fault.Kind.value, fault.Type, report.Message, report.Place, fault.Top, stateOpen,
-			now.Unix(), now.Unix(), report.Version, report.Version, report.Count).Scan(&id, &state, &fixedIn)
+			now.Unix(), now.Unix(), effective, effective, report.Count).Scan(&id, &state, &fixedIn, &lastVersion)
 		if err != nil {
 			return fmt.Errorf("save issue: %w", err)
 		}
-		if state == stateFixed && Newer(report.Version, fixedIn) {
-			if _, err := tx.ExecContext(ctx, "UPDATE issues SET state = ?, fixed_in = '' WHERE id IS ?",
-				stateOpen, id); err != nil {
-				return fmt.Errorf("reopen issue %d: %w", id, err)
-			}
+		if err := advanceIssue(ctx, tx, id, state, fixedIn, lastVersion, effective); err != nil {
+			return err
 		}
 		return s.file(ctx, tx, id, now, report, string(frames))
 	})
@@ -157,11 +157,61 @@ func (s *Store) file(
 	return nil
 }
 
-// Newer says whether a version is later than another, comparing their numbers in order. An unknown version is
-// newer than anything: nothing says the fix is in it.
+// VersionWithPatch appends a positive patch number to version so Newer orders patched builds
+// after their base release and before the next release.
+func VersionWithPatch(version string, patch int) string {
+	if version == "" || patch <= 0 {
+		return version
+	}
+	return fmt.Sprintf("%s-patch.%d", version, patch)
+}
+
+func effectiveVersion(ctx context.Context, tx *sql.Tx, version, buildID string) (string, error) {
+	if buildID == "" {
+		return version, nil
+	}
+	var buildVersion string
+	var patch int
+	err := tx.QueryRowContext(ctx, "SELECT version, patch FROM builds WHERE id IS ?", buildID).
+		Scan(&buildVersion, &patch)
+	if errors.Is(err, sql.ErrNoRows) {
+		return version, nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("read build %q: %w", buildID, err)
+	}
+	if version == "" {
+		version = buildVersion
+	}
+	return VersionWithPatch(version, patch), nil
+}
+
+func advanceIssue(
+	ctx context.Context, tx *sql.Tx, id int64, state, fixedIn, lastVersion, effective string,
+) error {
+	if effective != "" && (lastVersion == "" || Newer(effective, lastVersion)) {
+		if _, err := tx.ExecContext(ctx, "UPDATE issues SET last_version = ? WHERE id IS ?",
+			effective, id); err != nil {
+			return fmt.Errorf("update version of issue %d: %w", id, err)
+		}
+	}
+	if state == stateFixed && Newer(effective, fixedIn) {
+		if _, err := tx.ExecContext(ctx, "UPDATE issues SET state = ?, fixed_in = '' WHERE id IS ?",
+			stateOpen, id); err != nil {
+			return fmt.Errorf("reopen issue %d: %w", id, err)
+		}
+	}
+	return nil
+}
+
+// Newer says whether a version is later than another, comparing their numbers in order. When than
+// is unknown, any report counts as newer; when than is known, an unknown version does not reopen it.
 func Newer(version, than string) bool {
-	if version == "" || than == "" {
+	if than == "" {
 		return true
+	}
+	if version == "" {
+		return false
 	}
 	a, b := numbers(version), numbers(than)
 	for i := range max(len(a), len(b)) {
@@ -350,9 +400,79 @@ func (s *Store) reports(ctx context.Context, issue int64) ([]Report, error) {
 	return all, rows.Err()
 }
 
-// SetState moves an issue. Fixed remembers the newest version it was seen in, so only a newer one reopens it.
-func (s *Store) SetState(ctx context.Context, id int64, state State) error {
-	return s.deleteOne(ctx, `UPDATE issues SET state = ?1,
-		fixed_in = CASE WHEN ?1 IS '`+stateFixed+`' THEN last_version ELSE '' END WHERE id IS ?2`,
-		state.value, id)
+// SetState moves an issue. Fixed remembers fixedIn when given, else the newest known version
+// (including patches) across builds and issues, so lagging installs on older versions do not reopen it.
+func (s *Store) SetState(ctx context.Context, id int64, state State, fixedIn string) error {
+	return s.transact(ctx, func(tx *sql.Tx) error {
+		cutoff := ""
+		if state == StateFixed() {
+			cutoff = fixedIn
+			if cutoff == "" {
+				var err error
+				cutoff, err = newestKnownVersion(ctx, tx)
+				if err != nil {
+					return err
+				}
+			}
+		}
+		result, err := tx.ExecContext(ctx, "UPDATE issues SET state = ?, fixed_in = ? WHERE id IS ?",
+			state.value, cutoff, id)
+		if err != nil {
+			return fmt.Errorf("update issue %d: %w", id, err)
+		}
+		rows, err := result.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("count updated issues: %w", err)
+		}
+		if rows == 0 {
+			return ErrNotFound
+		}
+		return nil
+	})
+}
+
+func newestKnownVersion(ctx context.Context, tx *sql.Tx) (string, error) {
+	best, err := maxBuildVersion(ctx, tx, "")
+	if err != nil {
+		return "", err
+	}
+	return maxIssueVersion(ctx, tx, best)
+}
+
+func maxBuildVersion(ctx context.Context, tx *sql.Tx, best string) (string, error) {
+	rows, err := tx.QueryContext(ctx, "SELECT version, patch FROM builds WHERE version IS NOT ''")
+	if err != nil {
+		return "", fmt.Errorf("list build versions: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var version string
+		var patch int
+		if err := rows.Scan(&version, &patch); err != nil {
+			return "", fmt.Errorf("read build version: %w", err)
+		}
+		candidate := VersionWithPatch(version, patch)
+		if best == "" || Newer(candidate, best) {
+			best = candidate
+		}
+	}
+	return best, rows.Err()
+}
+
+func maxIssueVersion(ctx context.Context, tx *sql.Tx, best string) (string, error) {
+	rows, err := tx.QueryContext(ctx, "SELECT last_version FROM issues WHERE last_version IS NOT ''")
+	if err != nil {
+		return "", fmt.Errorf("list issue versions: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var version string
+		if err := rows.Scan(&version); err != nil {
+			return "", fmt.Errorf("read issue version: %w", err)
+		}
+		if best == "" || Newer(version, best) {
+			best = version
+		}
+	}
+	return best, rows.Err()
 }
