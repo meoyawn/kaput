@@ -9,6 +9,15 @@ One static Go binary, one SQLite database, zero external dependencies. Includes 
   <img alt="oops dashboard showing grouped errors, crashes, and hangs across web, mobile, desktop, and backend" src="docs/dashboard.png">
 </picture>
 
+## vs. self-hosted Sentry
+
+| | [Self-hosted Sentry](https://develop.sentry.dev/self-hosted/) (minimum) | **oops** |
+| --- | --- | --- |
+| **CPU** | 4 cores | 1 shared vCPU (`0%` idle) |
+| **RAM** | 16 GB (+ 16 GB swap) | ~16–50 MB RSS (256 MB for large source maps) |
+| **Disk** | 20 GB | 12 MB binary + one SQLite file |
+| **Stack** | Docker Compose (ClickHouse, Kafka, Postgres, Redis, …) | 1 static binary |
+
 ## Features
 
 - **Single binary, single SQLite file** — static `CGO_ENABLED=0` binary with embedded dashboard, HTTP API, CLI, and nightly backups (`SIGUSR1`).
