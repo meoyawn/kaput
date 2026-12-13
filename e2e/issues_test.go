@@ -208,7 +208,7 @@ func TestRefusedReports(t *testing.T) {
 		"unknown platform": {"platform": "amiga", "errors": []object{{"type": "X"}}},
 		"no errors":        {"platform": "ios", "errors": []object{}},
 		"no type":          {"platform": "ios", "errors": []object{{"message": "x"}}},
-		"unknown kind":     {"platform": "ios", "errors": []object{{"type": "X", "kind": "oops"}}},
+		"unknown kind":     {"platform": "ios", "errors": []object{{"type": "X", "kind": "bogus"}}},
 		"unknown field":    {"platform": "ios", "install": "i1", "errors": []object{{"type": "X"}}},
 	} {
 		expect(t, what, s.do("", http.MethodPost, "/v1/reports", nil, body).status, http.StatusBadRequest)

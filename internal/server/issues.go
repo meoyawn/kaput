@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/meoyawn/oops/internal/store"
+	"github.com/meoyawn/kaput/internal/store"
 )
 
 func (s *Server) routeIssues(mux *http.ServeMux) {

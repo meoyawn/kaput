@@ -1,7 +1,7 @@
-name: oops
-description: Reports the errors a Dart or Flutter program runs into to an oops server.
-version: 0.1.0
-repository: https://github.com/meoyawn/oops
+name: kaput
+description: Reports the errors a Dart or Flutter program runs into to a kaput server.
+version: 0.2.0
+repository: https://github.com/meoyawn/kaput
 publish_to: none
 
 environment:

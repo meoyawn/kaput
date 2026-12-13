@@ -1,17 +1,17 @@
-/// Reports the errors a Dart or Flutter program runs into to an oops server
+/// Reports the errors a Dart or Flutter program runs into to a kaput server
 /// (`POST /v1/reports` of its `openapi.yaml`).
 ///
 /// ```dart
-/// final oops = Oops(Uri.parse('https://errors.example.com'), version: '1.2.0', build: commit);
-/// FlutterError.onError = (details) => oops.report(details.exception, details.stack, handled: false);
+/// final kaput = Kaput(Uri.parse('https://errors.example.com'), version: '1.2.0', build: commit);
+/// FlutterError.onError = (details) => kaput.report(details.exception, details.stack, handled: false);
 /// PlatformDispatcher.instance.onError = (error, stack) {
-///   oops.report(error, stack, handled: false);
+///   kaput.report(error, stack, handled: false);
 ///   return true;
 /// };
 /// ```
 ///
 /// It sends nothing that says who runs the program: no ID of the install or the person. What an
-/// error's message may say of them is the program's to cut out, with [Oops.scrub].
+/// error's message may say of them is the program's to cut out, with [Kaput.scrub].
 library;
 
 import 'dart:async';
@@ -30,10 +30,10 @@ const _messageLength = 500;
 const _placeLength = 200;
 const _stackLength = 16000;
 
-/// Sends errors to an oops server: the same one many times as one with a count, and not more
+/// Sends errors to a kaput server: the same one many times as one with a count, and not more
 /// often than [apart].
-final class Oops {
-  Oops(
+final class Kaput {
+  Kaput(
     this.server, {
     this.source = 'app',
     String? platform,
@@ -63,7 +63,7 @@ final class Oops {
   /// The program's version, such as `1.2.0`. Set it once known, before the first report goes.
   String? version;
 
-  /// The build's ID, as its CI gave it to `oops build`, such as its commit.
+  /// The build's ID, as its CI gave it to `kaput build`, such as its commit.
   String? build;
 
   /// The system it runs on, such as `iOS 19.2`.

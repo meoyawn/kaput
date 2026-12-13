@@ -115,7 +115,7 @@ tasks:
     script: |-
       set -euo pipefail
       version="${VERSION:-dev}"
-      CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=${version#v}" -o .cache/oops ./cmd/oops
+      CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=${version#v}" -o .cache/kaput ./cmd/kaput
   check:
     deps: [~:lint, ~:web-check, ~:dart-check, ~:e2e]
     inputs: []

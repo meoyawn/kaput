@@ -29,23 +29,23 @@ func TestMain(m *testing.M) {
 }
 
 func buildAndRun(m *testing.M) int {
-	directory, err := os.MkdirTemp("", "oops-e2e-")
+	directory, err := os.MkdirTemp("", "kaput-e2e-")
 	if err != nil {
 		panic(err)
 	}
 	defer os.RemoveAll(directory)
-	binary = filepath.Join(directory, "oops")
-	build := exec.CommandContext(context.Background(), "go", "build", "-o", binary, "../cmd/oops")
+	binary = filepath.Join(directory, "kaput")
+	build := exec.CommandContext(context.Background(), "go", "build", "-o", binary, "../cmd/kaput")
 	build.Stderr = os.Stderr
 	if err := build.Run(); err != nil {
-		panic(fmt.Errorf("build oops: %w", err))
+		panic(fmt.Errorf("build kaput: %w", err))
 	}
 	return m.Run()
 }
 
 type object = map[string]any
 
-// server is one running oops with its own data, and a signed-in owner.
+// server is one running kaput with its own data, and a signed-in owner.
 type server struct {
 	t       *testing.T
 	data    string
@@ -60,7 +60,7 @@ func newServer(t *testing.T) *server {
 	t.Helper()
 	s := &server{t: t, data: t.TempDir(), home: t.TempDir()}
 	process := exec.CommandContext(context.Background(), binary, "serve", "--data", s.data,
-		"--base", "http://oops.test", "--listen", "127.0.0.1:0", "--trust-proxy")
+		"--base", "http://kaput.test", "--listen", "127.0.0.1:0", "--trust-proxy")
 	logs, err := process.StderrPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -106,7 +106,7 @@ func (s *server) run(environment []string, args ...string) string {
 	s.t.Helper()
 	output, err := s.command(environment, args...).Output()
 	if err != nil {
-		s.t.Fatalf("oops %v: %v\n%s", args, err, output)
+		s.t.Fatalf("kaput %v: %v\n%s", args, err, output)
 	}
 	return strings.TrimSpace(string(output))
 }
@@ -120,7 +120,7 @@ func (s *server) command(environment []string, args ...string) *exec.Cmd {
 
 // as is the environment CI gives the command line.
 func (s *server) as(key string) []string {
-	return []string{"OOPS_URL=" + s.url(), "OOPS_KEY=" + key}
+	return []string{"KAPUT_URL=" + s.url(), "KAPUT_KEY=" + key}
 }
 
 type answer struct {

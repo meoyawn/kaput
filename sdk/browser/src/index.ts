@@ -1,4 +1,4 @@
-// Reports the errors a JavaScript program runs into to an oops server
+// Reports the errors a JavaScript program runs into to a kaput server
 // (`POST /v1/reports` of its openapi.yaml). No dependencies, and nothing that
 // says who uses it: no cookie, no ID. What a message may say of them is the
 // program's to cut out, with `scrub`.
@@ -12,7 +12,7 @@ export type Options = {
   /** Where this program runs. Default: `web`. */
   platform?: Platform
   version?: string
-  /** The build's ID, as its CI gave it to `oops build`, such as its commit. */
+  /** The build's ID, as its CI gave it to `kaput build`, such as its commit. */
   build?: string
   /** The runtime or OS, such as `Bun 1.3` or `Cloudflare Workers`. Left out on browsers, User-Agent names it. */
   system?: string
@@ -35,7 +35,7 @@ export type ReportOptions = {
   handled?: boolean
 }
 
-export type Oops = {
+export type Kaput = {
   /** Reports an error; `place` says what the program was doing. */
   report(error: unknown, place?: string, options?: ReportOptions): void
   /** Sends what waits, now. */
@@ -61,7 +61,7 @@ const firstLine = (text: string) => (text.split("\n")[0] ?? "").trim()
 const withoutQueries = (stack: string) =>
   stack.replace(/(\bhttps?:\/\/[^\s?"'<>]+)\?[^\s"'<>):]*/g, "$1?…")
 
-export function oops(options: Options): Oops {
+export function kaput(options: Options): Kaput {
   const allowed = options.allowed ?? (() => true)
   const scrub = options.scrub ?? firstLine
   const gather = options.gatherMs ?? 5000

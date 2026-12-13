@@ -16,7 +16,7 @@ func TestKeys(t *testing.T) {
 	build := object{"platform": "web"}
 
 	expect(t, "nobody reads", s.do("", http.MethodGet, "/api/issues", nil, nil).status, http.StatusUnauthorized)
-	expect(t, "a made-up key", s.do("oops_issues_x", http.MethodGet, "/api/issues", nil, nil).status,
+	expect(t, "a made-up key", s.do("kaput_issues_x", http.MethodGet, "/api/issues", nil, nil).status,
 		http.StatusUnauthorized)
 	expect(t, "CI can't read", s.do(ci, http.MethodGet, "/api/issues", nil, nil).status, http.StatusForbidden)
 	expect(t, "CI uploads", s.do(ci, http.MethodPut, "/v1/builds/b1", nil, build).status, http.StatusNoContent)
@@ -39,7 +39,7 @@ func TestKeys(t *testing.T) {
 		http.StatusUnauthorized)
 	expect(t, "a new owner key signs browsers out", s.do(s.owner, http.MethodGet, "/api/issues", nil, nil).status,
 		http.StatusUnauthorized)
-	expect(t, "a wrong owner key", s.do("", http.MethodPost, "/api/sign-in", nil, object{"key": "oops_owner_no"}).status,
+	expect(t, "a wrong owner key", s.do("", http.MethodPost, "/api/sign-in", nil, object{"key": "kaput_owner_no"}).status,
 		http.StatusUnauthorized)
 	signedIn := s.do("", http.MethodPost, "/api/sign-in", nil, object{"key": owner})
 	s.owner = strings.Split(signedIn.header.Get("Set-Cookie"), ";")[0]
@@ -67,7 +67,7 @@ func TestKeys(t *testing.T) {
 	expect(t, "revoked", s.do(cli, http.MethodGet, "/api/issues", nil, nil).status, http.StatusUnauthorized)
 }
 
-// `oops login` prints a link; the owner approves it in the dashboard, and the command line is in.
+// `kaput login` prints a link; the owner approves it in the dashboard, and the command line is in.
 func TestCommandLine(t *testing.T) {
 	t.Parallel()
 	s := newServer(t)
@@ -91,7 +91,7 @@ func TestCommandLine(t *testing.T) {
 		if _, after, ok := strings.Cut(line, "approve code "); ok {
 			code = strings.TrimSuffix(after, ":")
 		}
-		if _, after, ok := strings.Cut(line, "http://oops.test/login/"); ok {
+		if _, after, ok := strings.Cut(line, "http://kaput.test/login/"); ok {
 			id = after
 			break
 		}

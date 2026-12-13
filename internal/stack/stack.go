@@ -76,7 +76,7 @@ func Classify(frames []Frame, roots map[string]string) {
 func (f *Frame) inLibrary() bool {
 	for _, prefix := range []string{
 		"dart:", "org-dartlang-sdk:", "package:flutter/", "package:flutter_", "package:logging/",
-		"package:oops/", "package:stack_trace/", "node:", "bun:",
+		"package:kaput/", "package:stack_trace/", "node:", "bun:",
 	} {
 		if strings.HasPrefix(f.File, prefix) {
 			return true

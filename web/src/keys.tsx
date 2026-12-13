@@ -33,9 +33,9 @@ export function KeysPage() {
       <h1>Keys</h1>
       <p class="quiet">
         A program holds a key of its own, never the owner key. On your own
-        computer, <code>oops login {location.origin}</code> makes one and
+        computer, <code>kaput login {location.origin}</code> makes one and
         asks you here. For CI, make an upload key and keep it in the CI's
-        secrets as <code>OOPS_KEY</code>.
+        secrets as <code>KAPUT_KEY</code>.
       </p>
       <form class="new-key" onSubmit={make}>
         <label class="field">
@@ -134,7 +134,7 @@ export function LoginPage(props: { id: string }) {
               </p>
               <p class="code">{login().code}</p>
               <p class="quiet">
-                Approve only if you just ran <code>oops login</code> and
+                Approve only if you just ran <code>kaput login</code> and
                 the code is the same.
               </p>
               <div class="actions">

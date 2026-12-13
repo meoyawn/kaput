@@ -1,4 +1,4 @@
-module github.com/meoyawn/oops
+module github.com/meoyawn/kaput
 
 go 1.27.4
 

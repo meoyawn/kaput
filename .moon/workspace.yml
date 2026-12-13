@@ -1,6 +1,6 @@
-defaultProject: oops
+defaultProject: kaput
 projects:
-  oops: .
+  kaput: .
 versionConstraint: ">=2.5.4 <3.0.0"
 vcs:
   client: git

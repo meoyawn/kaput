@@ -65,8 +65,8 @@ func TestBrowserSDK(t *testing.T) {
 
 	// Server runtimes override platform, source, system and handled via the same SDK.
 	s.example("../sdk/browser", "node", "--input-type=module", "-e", `
-		import { oops } from "./dist/index.js"
-		const tracker = oops({
+		import { kaput } from "./dist/index.js"
+		const tracker = kaput({
 			server: process.argv[1],
 			source: "backend",
 			platform: "linux",

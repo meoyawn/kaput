@@ -1,4 +1,4 @@
-# oops
+# kaput
 
 Single-binary crash reporting and error tracking server.
 
@@ -6,12 +6,12 @@ One static Go binary, one SQLite database, zero external dependencies. Includes 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/dashboard-dark.png">
-  <img alt="oops dashboard showing grouped errors, crashes, and hangs across web, mobile, desktop, and backend" src="docs/dashboard.png">
+  <img alt="kaput dashboard showing grouped errors, crashes, and hangs across web, mobile, desktop, and backend" src="docs/dashboard.png">
 </picture>
 
 ## vs. self-hosted Sentry
 
-| | [Self-hosted Sentry](https://develop.sentry.dev/self-hosted/) (minimum) | **oops** |
+| | [Self-hosted Sentry](https://develop.sentry.dev/self-hosted/) (minimum) | **kaput** |
 | --- | --- | --- |
 | **CPU** | 4 cores | 1 shared vCPU (`0%` idle) |
 | **RAM** | 16 GB (+ 16 GB swap) | ~16–50 MB RSS (256 MB for large source maps) |
@@ -29,17 +29,17 @@ One static Go binary, one SQLite database, zero external dependencies. Includes 
 
 ## Quick start
 
-Download a binary from [Releases](https://github.com/meoyawn/oops/releases) (Linux `amd64`/`arm64`, macOS `arm64`), or build from source with [mise](https://mise.jdx.dev) and `moon run :build` (writes `.cache/oops`).
+Download a binary from [Releases](https://github.com/meoyawn/kaput/releases) (Linux `amd64`/`arm64`, macOS `arm64`), or build from source with [mise](https://mise.jdx.dev) and `moon run :build` (writes `.cache/kaput`).
 
 ```sh
-oops serve --data /var/lib/oops --base https://errors.example.com --trust-proxy
-oops owner --data /var/lib/oops
+kaput serve --data /var/lib/kaput --base https://errors.example.com --trust-proxy
+kaput owner --data /var/lib/kaput
 ```
 
 - Listens on `127.0.0.1:8791` (`--listen` to override); put a TLS reverse proxy in front.
-- `oops owner` prints the dashboard sign-in key; re-running rotates it and signs out browsers.
+- `kaput owner` prints the dashboard sign-in key; re-running rotates it and signs out browsers.
 - `--trust-proxy` reads caller IPs from `X-Forwarded-For` for rate limiting only (never stored).
-- Nightly and on `SIGUSR1`, writes `oops.backup.sqlite` beside the live DB (back up that file, plus `symbols/`).
+- Nightly and on `SIGUSR1`, writes `kaput.backup.sqlite` beside the live DB (back up that file, plus `symbols/`).
 
 ## Send errors
 
@@ -61,24 +61,24 @@ curl https://errors.example.com/v1/reports --json '{
 
 ```yaml
 dependencies:
-  oops:
+  kaput:
     git:
-      url: https://github.com/meoyawn/oops.git
+      url: https://github.com/meoyawn/kaput.git
       path: sdk/dart
-      ref: v0.1.4
+      ref: v0.2.0
 ```
 
 ```dart
-final oops = Oops(Uri.parse('https://errors.example.com'), version: '2.4.1', build: commit);
+final kaput = Kaput(Uri.parse('https://errors.example.com'), version: '2.4.1', build: commit);
 
-FlutterError.onError = (d) => oops.report(d.exception, d.stack, handled: false);
+FlutterError.onError = (d) => kaput.report(d.exception, d.stack, handled: false);
 PlatformDispatcher.instance.onError = (error, stack) {
-  oops.report(error, stack, handled: false);
+  kaput.report(error, stack, handled: false);
   return true;
 };
 
 // Caught errors:
-oops.report(error, stack, place: 'checkout: paying');
+kaput.report(error, stack, place: 'checkout: paying');
 ```
 
 Deduplicates repeated errors with a count (sent at most once per minute). Pass `allowed` to gate reporting and `scrub` to strip sensitive text.
@@ -86,13 +86,13 @@ Deduplicates repeated errors with a count (sent at most once per minute). Pass `
 ### Browser & JavaScript runtimes
 
 ```sh
-pnpm add "github:meoyawn/oops#v0.1.4&path:/sdk/browser"
+pnpm add "github:meoyawn/kaput#v0.2.0&path:/sdk/browser"
 ```
 
 ```ts
-import { oops } from "oops"
+import { kaput } from "kaput"
 
-const tracker = oops({ server: "https://errors.example.com", version: "2.4.1", build: commit })
+const tracker = kaput({ server: "https://errors.example.com", version: "2.4.1", build: commit })
 // Uncaught errors and unhandled rejections are captured automatically in browsers.
 tracker.report(error, "basket: adding")
 ```
@@ -101,10 +101,10 @@ For server runtimes (Bun, Node, Cloudflare Workers), pass `source`, `platform`, 
 
 ## Builds & source maps
 
-Create an `upload` key under **Keys** in the dashboard (upload-only; cannot read issues), set `OOPS_URL` and `OOPS_KEY` in CI, and register each build after compiling:
+Create an `upload` key under **Keys** in the dashboard (upload-only; cannot read issues), set `KAPUT_URL` and `KAPUT_KEY` in CI, and register each build after compiling:
 
 ```sh
-oops build "$GITHUB_SHA" --platform web --version 2.4.1 \
+kaput build "$GITHUB_SHA" --platform web --version 2.4.1 \
   --revision "$GITHUB_SHA" --repository "https://github.com/$GITHUB_REPOSITORY" \
   --root package:shop/=lib/ \
   build/web/main.dart.js.map \
@@ -118,16 +118,16 @@ oops build "$GITHUB_SHA" --platform web --version 2.4.1 \
 ## CLI & SQL
 
 ```sh
-oops login https://errors.example.com    # approve the code in the dashboard; `oops logout` revokes it
-oops issues                              # open issues, last seen first
-oops issues --platform ios --search checkout
-oops show 12                             # latest stack and reports
-oops fix 12                              # or: ignore 12, reopen 12 (supports --version / --patch)
-oops builds                              # registered builds
-oops sql 'SELECT version, sum(count) FROM tallies GROUP BY 1'
+kaput login https://errors.example.com    # approve the code in the dashboard; `kaput logout` revokes it
+kaput issues                              # open issues, last seen first
+kaput issues --platform ios --search checkout
+kaput show 12                             # latest stack and reports
+kaput fix 12                              # or: ignore 12, reopen 12 (supports --version / --patch)
+kaput builds                              # registered builds
+kaput sql 'SELECT version, sum(count) FROM tallies GROUP BY 1'
 ```
 
-Add `--json` for raw JSON output, or run `oops sql .schema` to inspect the SQLite tables.
+Add `--json` for raw JSON output, or run `kaput sql .schema` to inspect the SQLite tables.
 
 ## Develop
 

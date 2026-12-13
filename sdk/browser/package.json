@@ -1,9 +1,9 @@
 {
-  "name": "oops",
-  "version": "0.1.0",
-  "description": "Reports errors from browsers and JavaScript runtimes to an oops server.",
+  "name": "kaput",
+  "version": "0.2.0",
+  "description": "Reports errors from browsers and JavaScript runtimes to a kaput server.",
   "license": "MIT",
-  "repository": "github:meoyawn/oops",
+  "repository": "github:meoyawn/kaput",
   "type": "module",
   "exports": {
     ".": {

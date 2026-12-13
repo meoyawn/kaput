@@ -1,4 +1,4 @@
-# oops
+# kaput
 
 - `api/openapi.yaml` (OpenAPI 3.2) is the contract. Change it first, then `moon run :codegen`: oasmith
   writes the dashboard's and both SDKs' wire types from it. The SDKs' are committed (a program takes

@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"regexp"
 
-	"github.com/meoyawn/oops/internal/store"
-	"github.com/meoyawn/oops/internal/symbols"
+	"github.com/meoyawn/kaput/internal/store"
+	"github.com/meoyawn/kaput/internal/symbols"
 )
 
 const (

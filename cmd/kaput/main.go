@@ -1,4 +1,4 @@
-// Command oops is a single-binary crash reporting and error tracking server and CLI.
+// Command kaput is a single-binary crash reporting and error tracking server and CLI.
 package main
 
 import (
@@ -20,30 +20,30 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/meoyawn/oops/internal/remote"
-	"github.com/meoyawn/oops/internal/server"
-	"github.com/meoyawn/oops/internal/store"
-	"github.com/meoyawn/oops/web"
+	"github.com/meoyawn/kaput/internal/remote"
+	"github.com/meoyawn/kaput/internal/server"
+	"github.com/meoyawn/kaput/internal/store"
+	"github.com/meoyawn/kaput/web"
 	"golang.org/x/sync/errgroup"
 )
 
-const usage = `oops is a single-binary crash reporting and error tracking server.
+const usage = `kaput is a single-binary crash reporting and error tracking server.
 
 On the server:
-  oops serve   --data DIR --base URL [--listen ADDR] [--trust-proxy]
-  oops owner   --data DIR          print a new owner key, which signs in to the dashboard
+  kaput serve   --data DIR --base URL [--listen ADDR] [--trust-proxy]
+  kaput owner   --data DIR          print a new owner key, which signs in to the dashboard
 
 Anywhere, as yourself:
-  oops login URL                   ask the dashboard's owner to let this computer in
-  oops logout
-  oops issues  [--state open|fixed|ignored|all] [--platform P] [--source S] [--search TEXT] [--json]
-  oops show ID [--json]            an issue, its latest stack and reports
-  oops fix ID [--version V] [--patch N] | ignore ID | reopen ID
-  oops builds  [--json]
-  oops sql 'SELECT ...' [--json]   read-only SQL over the SQLite schema (oops sql .schema prints it)
+  kaput login URL                   ask the dashboard's owner to let this computer in
+  kaput logout
+  kaput issues  [--state open|fixed|ignored|all] [--platform P] [--source S] [--search TEXT] [--json]
+  kaput show ID [--json]            an issue, its latest stack and reports
+  kaput fix ID [--version V] [--patch N] | ignore ID | reopen ID
+  kaput builds  [--json]
+  kaput sql 'SELECT ...' [--json]   read-only SQL over the SQLite schema (kaput sql .schema prints it)
 
-In CI, with OOPS_URL and OOPS_KEY (a key of the upload scope, made in the dashboard):
-  oops build ID --platform P [--source S] [--version V] [--patch N] [--revision COMMIT] [--repository URL]
+In CI, with KAPUT_URL and KAPUT_KEY (a key of the upload scope, made in the dashboard):
+  kaput build ID --platform P [--source S] [--version V] [--patch N] [--revision COMMIT] [--repository URL]
                     [--root PREFIX=FOLDER]... [MAP[=BUILT FILE]]...
 
 "build" says what a build was made from and uploads its source maps. A map is kept under the name of
@@ -67,7 +67,7 @@ func main() {
 		os.Exit(exitUsage)
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "oops:", err)
+		fmt.Fprintln(os.Stderr, "kaput:", err)
 		os.Exit(1)
 	}
 }

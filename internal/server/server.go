@@ -14,9 +14,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/meoyawn/oops/api"
-	"github.com/meoyawn/oops/internal/store"
-	"github.com/meoyawn/oops/internal/symbols"
+	"github.com/meoyawn/kaput/api"
+	"github.com/meoyawn/kaput/internal/store"
+	"github.com/meoyawn/kaput/internal/symbols"
 )
 
 const (

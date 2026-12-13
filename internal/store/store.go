@@ -23,7 +23,7 @@ const (
 	ownerOnly     = 0o700
 	ownerOnlyFile = 0o600
 	secretBytes   = 32
-	fileName      = "oops.sqlite"
+	fileName      = "kaput.sqlite"
 	symbolsPath   = "symbols"
 	sessionLife   = 30 * 24 * time.Hour
 )
@@ -152,7 +152,7 @@ func (e *QueryError) Unwrap() error { return e.cause }
 
 // Backup writes a copy of the database, replacing the last one.
 func (s *Store) Backup(ctx context.Context) (string, error) {
-	path := filepath.Join(s.directory, "oops.backup.sqlite")
+	path := filepath.Join(s.directory, "kaput.backup.sqlite")
 	building := path + ".building"
 	if err := os.RemoveAll(building); err != nil {
 		return "", fmt.Errorf("remove unfinished backup %q: %w", building, err)
@@ -202,7 +202,7 @@ func digest(secret string) string {
 
 // NewSession signs a browser in.
 func (s *Store) NewSession(ctx context.Context) (string, time.Time, error) {
-	token, expires := newSecret("oops_session_"), s.now().Add(sessionLife)
+	token, expires := newSecret("kaput_session_"), s.now().Add(sessionLife)
 	if _, err := s.db.ExecContext(ctx, "INSERT INTO sessions VALUES (?, ?)", digest(token), expires.Unix()); err != nil {
 		return "", time.Time{}, fmt.Errorf("save session: %w", err)
 	}
