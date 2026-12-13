@@ -1,0 +1,9 @@
+[tools]
+go = "1.27.4"
+node = "26.13.1"
+"aqua:moonrepo/moon" = "2.5.6"
+"aqua:golangci/golangci-lint" = "2.14.0"
+"aqua:endevco/aube" = "2.10.1"
+"github:responsibleapi/oasmith" = "0.1.0"
+# The Dart SDK's analysis, and the program the tests send reports with.
+dart = "3.14.3"

@@ -1,0 +1,881 @@
+openapi: 3.2.0
+info:
+  title: crashjar
+  version: 1.0.0
+  description: >-
+    Error tracking in one binary. A program reports the errors it runs into (`/v1/reports`, which the
+    SDKs in `sdk/` call), a release's CI says what it built and uploads what makes that build's stacks
+    readable (`/v1/builds`, `/v1/symbols`), and a person reads the issues in the dashboard or with the
+    `crashjar` command line (`/api`).
+
+
+    One installation is one project. The owner key signs in to the dashboard and nothing else; a
+    program holds a key of its own, made in the dashboard or by `crashjar login`.
+tags:
+  - name: send
+    description: What a program that runs into errors calls. No credentials.
+  - name: upload
+    description: What a release's CI calls, with a key of the `upload` scope.
+  - name: read
+    description: What the command line and the dashboard call, with a key of the `issues` scope or the dashboard's cookie.
+  - name: owner
+    description: What only the dashboard calls, signed in with the owner key.
+paths:
+  /v1/reports:
+    post:
+      operationId: report
+      tags: [send]
+      summary: Errors a program ran into
+      description: >-
+        Takes no credentials and keeps no address. A page on any origin may call it. Each error is
+        filed under the issue of its fault: its kind, its type and the first readable frame of its
+        stack outside libraries, or the place it names when the stack says nothing readable.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Report"
+      responses:
+        "204":
+          description: Taken.
+        "400":
+          $ref: "#/components/responses/Refused"
+        "429":
+          $ref: "#/components/responses/Refused"
+  /v1/builds/{id}:
+    put:
+      operationId: saveBuild
+      tags: [upload]
+      summary: What a build was made from
+      description: Reports that name the build link each frame to its line at the build's commit.
+      security:
+        - key: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: What reports of this build send as `build`, such as its commit.
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BuildInput"
+      responses:
+        "204":
+          description: Kept, in place of what was said of the build before.
+        "400":
+          $ref: "#/components/responses/Refused"
+        "401":
+          $ref: "#/components/responses/Refused"
+        "403":
+          $ref: "#/components/responses/Refused"
+  /v1/symbols/{name}:
+    put:
+      operationId: saveSymbol
+      tags: [upload]
+      summary: A source map of a built file
+      description: >-
+        The body is the source map, of JavaScript or of WebAssembly, as it is or packed
+        (`Content-Encoding: gzip`), up to 256 MiB. Frames find it by the last segment of their file's
+        address, so a file named after its contents needs nothing else to be told apart.
+      security:
+        - key: []
+      parameters:
+        - name: name
+          in: path
+          required: true
+          description: The built file's name as frames have it, such as `main.dart.64fe297f.js`.
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "204":
+          description: Kept, in place of the map of that name before.
+        "400":
+          $ref: "#/components/responses/Refused"
+        "401":
+          $ref: "#/components/responses/Refused"
+        "403":
+          $ref: "#/components/responses/Refused"
+        "413":
+          $ref: "#/components/responses/Refused"
+  /api/issues:
+    get:
+      operationId: listIssues
+      tags: [read]
+      summary: Issues, the last seen first
+      security:
+        - key: []
+        - cookie: []
+      parameters:
+        - name: state
+          in: query
+          schema:
+            $ref: "#/components/schemas/State"
+        - name: platform
+          in: query
+          schema:
+            $ref: "#/components/schemas/Platform"
+        - name: source
+          in: query
+          schema:
+            type: string
+        - name: q
+          in: query
+          description: Looked for in the type, the message, the place and the top frame.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Up to 500 issues.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Issue"
+        "401":
+          $ref: "#/components/responses/Refused"
+  /api/issues/{id}:
+    get:
+      operationId: readIssue
+      tags: [read]
+      summary: An issue with where and when it happened, and its latest reports
+      security:
+        - key: []
+        - cookie: []
+      parameters:
+        - $ref: "#/components/parameters/IssueID"
+      responses:
+        "200":
+          description: The issue.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IssueDetail"
+        "404":
+          $ref: "#/components/responses/Refused"
+  /api/issues/{id}/state:
+    post:
+      operationId: moveIssue
+      tags: [read]
+      summary: Mark an issue fixed, ignored or open
+      description: >-
+        A fixed issue remembers the newest version it was seen in, and a report from a newer version
+        reopens it. An ignored issue stays ignored.
+      security:
+        - key: []
+        - cookie: []
+      parameters:
+        - $ref: "#/components/parameters/IssueID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [state]
+              properties:
+                state:
+                  $ref: "#/components/schemas/State"
+      responses:
+        "204":
+          description: Moved.
+        "404":
+          $ref: "#/components/responses/Refused"
+  /api/builds:
+    get:
+      operationId: listBuilds
+      tags: [read]
+      summary: The latest builds CI told of
+      security:
+        - key: []
+        - cookie: []
+      responses:
+        "200":
+          description: Up to 200 builds, newest first.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Build"
+  /api/symbols:
+    get:
+      operationId: listSymbols
+      tags: [read]
+      summary: The latest source maps CI uploaded
+      security:
+        - key: []
+        - cookie: []
+      responses:
+        "200":
+          description: Up to 200 uploads, newest first.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Symbol"
+  /api/query:
+    post:
+      operationId: query
+      tags: [read]
+      summary: Read-only SQL over the SQLite schema
+      description: >-
+        For the question no other call answers. Runs on a connection that cannot write, for ten
+        seconds at most, and answers up to 2000 rows. `SELECT sql FROM sqlite_schema` says what is there.
+      security:
+        - key: []
+        - cookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sql]
+              properties:
+                sql:
+                  type: string
+      responses:
+        "200":
+          description: What it answered.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Table"
+        "400":
+          $ref: "#/components/responses/Refused"
+  /api/logins:
+    post:
+      operationId: startLogin
+      tags: [read]
+      summary: A command line asks to be let in
+      description: >-
+        Anyone may ask; only the owner's browser can say yes, on the page at `link`, which shows the
+        same `code` the command line prints. Once approved, `secret` is a key of the `issues` scope.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 60
+                  description: What the key will be called, such as the computer's name.
+      responses:
+        "200":
+          description: Waiting for the owner, for ten minutes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Login"
+        "429":
+          $ref: "#/components/responses/Refused"
+  /api/logins/mine:
+    get:
+      operationId: myLogin
+      tags: [read]
+      summary: How the asking went, by the secret the command line holds
+      security:
+        - key: []
+      responses:
+        "200":
+          description: Its state.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [state]
+                properties:
+                  state:
+                    type: string
+                    enum: [waiting, approved, gone]
+  /api/logins/{id}:
+    get:
+      operationId: readLogin
+      tags: [owner]
+      summary: A command line waiting for an answer
+      security:
+        - cookie: []
+      parameters:
+        - $ref: "#/components/parameters/LoginID"
+      responses:
+        "200":
+          description: Its name and code, without its secret.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Login"
+        "404":
+          $ref: "#/components/responses/Refused"
+    delete:
+      operationId: refuseLogin
+      tags: [owner]
+      summary: Say no
+      security:
+        - cookie: []
+      parameters:
+        - $ref: "#/components/parameters/LoginID"
+      responses:
+        "204":
+          description: Dropped.
+  /api/logins/{id}/approve:
+    post:
+      operationId: approveLogin
+      tags: [owner]
+      summary: Say yes, which makes its secret a key
+      security:
+        - cookie: []
+      parameters:
+        - $ref: "#/components/parameters/LoginID"
+      responses:
+        "204":
+          description: Let in.
+        "404":
+          $ref: "#/components/responses/Refused"
+  /api/keys:
+    get:
+      operationId: listKeys
+      tags: [owner]
+      summary: Every key a program holds
+      security:
+        - cookie: []
+      responses:
+        "200":
+          description: Newest first, without their secrets.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Key"
+    post:
+      operationId: newKey
+      tags: [owner]
+      summary: Make a key
+      security:
+        - cookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, scope]
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 60
+                scope:
+                  $ref: "#/components/schemas/Scope"
+      responses:
+        "200":
+          description: The key, with its secret this once.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Key"
+  /api/keys/mine:
+    delete:
+      operationId: dropOwnKey
+      tags: [read]
+      summary: A command line signs itself out
+      security:
+        - key: []
+      responses:
+        "204":
+          description: Revoked.
+  /api/keys/{id}:
+    delete:
+      operationId: dropKey
+      tags: [owner]
+      summary: Revoke a key
+      security:
+        - cookie: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Revoked.
+  /api/session:
+    get:
+      operationId: session
+      tags: [owner]
+      summary: Whether this browser is signed in
+      responses:
+        "200":
+          description: Whether it is.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+  /api/sign-in:
+    post:
+      operationId: signIn
+      tags: [owner]
+      summary: Sign a browser in with the owner key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [key]
+              properties:
+                key:
+                  type: string
+      responses:
+        "200":
+          description: Signed in, by a cookie.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+        "401":
+          $ref: "#/components/responses/Refused"
+  /api/sign-out:
+    post:
+      operationId: signOut
+      tags: [owner]
+      summary: Sign this browser out
+      responses:
+        "204":
+          description: Signed out.
+components:
+  securitySchemes:
+    key:
+      type: http
+      scheme: bearer
+      description: A key made in the dashboard or by `crashjar login`.
+    cookie:
+      type: apiKey
+      in: cookie
+      name: __Host-crashjar
+      description: The dashboard, signed in with the owner key.
+  parameters:
+    IssueID:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: integer
+    LoginID:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+  responses:
+    Refused:
+      description: Why not.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Refusal"
+  schemas:
+    Refusal:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+    Platform:
+      type: string
+      enum: [macos, windows, linux, ios, android, web]
+    Kind:
+      type: string
+      enum: [error, crash, hang]
+      description: >-
+        `error`: the program's own code ran into it and lived. `crash`: the process died. `hang`: it
+        stopped answering.
+    State:
+      type: string
+      enum: [open, fixed, ignored]
+    Scope:
+      type: string
+      enum: [issues, upload]
+      description: "`issues` reads issues and sorts them; `upload` only adds builds and symbols."
+    Report:
+      type: object
+      required: [platform, errors]
+      properties:
+        source:
+          type: string
+          maxLength: 40
+          default: app
+          description: Which part of the product sends, such as `app` or `website`.
+        platform:
+          $ref: "#/components/schemas/Platform"
+        version:
+          type: string
+          maxLength: 40
+          description: The sender's version, such as `0.3.5`.
+        build:
+          type: string
+          maxLength: 64
+          description: The build's ID, as its CI gave it to `/v1/builds`.
+        system:
+          type: string
+          maxLength: 60
+          description: >-
+            The system it runs on, such as `iOS 19.2`. Left out on the web, the browser's user agent
+            says it (`Safari on iOS`), and is not kept.
+        errors:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items:
+            $ref: "#/components/schemas/ReportedError"
+    ReportedError:
+      type: object
+      required: [type]
+      properties:
+        kind:
+          $ref: "#/components/schemas/Kind"
+          default: error
+        type:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: The error's type, as the code names it.
+          examples: [SignInRequired]
+        message:
+          type: string
+          maxLength: 500
+          description: What it said. The sender cuts out whatever could name a person or what they do.
+        place:
+          type: string
+          maxLength: 200
+          description: The part of the program that ran into it, and what it was doing.
+          examples: ["player: Couldn’t play"]
+        stack:
+          type: string
+          maxLength: 16000
+          description: The stack as the runtime prints it; Dart's, V8's, Firefox's and Safari's are read.
+        handled:
+          type: boolean
+          default: true
+          description: False for an error nothing caught.
+        count:
+          type: integer
+          minimum: 1
+          maximum: 100000
+          default: 1
+          description: How many times it happened since the sender last told of it.
+    Frame:
+      type: object
+      required: [function, file, line, column]
+      properties:
+        function:
+          type: string
+        file:
+          type: string
+        line:
+          type: integer
+          description: From 1; 0 when unknown.
+        column:
+          type: integer
+          description: From 1; 0 when unknown.
+        offset:
+          type: integer
+          description: The address in a WebAssembly module.
+        wasm:
+          type: boolean
+        built:
+          type: boolean
+          description: The frame is in a file a build made, which only a source map makes readable.
+        resolved:
+          type: boolean
+          description: A source map turned the built file's position into the source's.
+        library:
+          type: boolean
+          description: The frame is in the language's or the framework's own code.
+    Tally:
+      type: object
+      required: [name, count]
+      properties:
+        name:
+          type: string
+        count:
+          type: integer
+    Issue:
+      type: object
+      required: [id, kind, type, message, place, top, state, fixedIn, firstSeen, lastSeen, firstVersion, lastVersion, count, platforms]
+      properties:
+        id:
+          type: integer
+        kind:
+          $ref: "#/components/schemas/Kind"
+        type:
+          type: string
+        message:
+          type: string
+        place:
+          type: string
+        top:
+          type: string
+          description: The first frame worth reading, as `function (file:line)`.
+        state:
+          $ref: "#/components/schemas/State"
+        fixedIn:
+          type: string
+          description: The newest version it was seen in when marked fixed.
+        firstSeen:
+          type: string
+          format: date-time
+        lastSeen:
+          type: string
+          format: date-time
+        firstVersion:
+          type: string
+        lastVersion:
+          type: string
+        count:
+          type: integer
+        platforms:
+          type: array
+          items:
+            $ref: "#/components/schemas/Platform"
+    IssueDetail:
+      type: object
+      required: [id, kind, type, message, place, top, state, fixedIn, firstSeen, lastSeen, firstVersion, lastVersion, count, platforms, sources, versions, days, reports, builds]
+      description: An `Issue`, with `platforms` counted.
+      properties:
+        id:
+          type: integer
+        kind:
+          $ref: "#/components/schemas/Kind"
+        type:
+          type: string
+        message:
+          type: string
+        place:
+          type: string
+        top:
+          type: string
+        state:
+          $ref: "#/components/schemas/State"
+        fixedIn:
+          type: string
+        firstSeen:
+          type: string
+          format: date-time
+        lastSeen:
+          type: string
+          format: date-time
+        firstVersion:
+          type: string
+        lastVersion:
+          type: string
+        count:
+          type: integer
+        platforms:
+          type: array
+          items:
+            $ref: "#/components/schemas/Tally"
+        sources:
+          type: array
+          items:
+            $ref: "#/components/schemas/Tally"
+        versions:
+          type: array
+          items:
+            $ref: "#/components/schemas/Tally"
+        days:
+          type: array
+          description: The last thirty days with a report, oldest first.
+          items:
+            $ref: "#/components/schemas/Tally"
+        reports:
+          type: array
+          description: The latest fifty, newest first.
+          items:
+            $ref: "#/components/schemas/ReportRead"
+        builds:
+          type: object
+          description: The builds the reports name, by ID.
+          additionalProperties:
+            $ref: "#/components/schemas/Build"
+    ReportRead:
+      type: object
+      required: [id, received, source, platform, version, build, system, handled, message, place, stack, frames, count]
+      properties:
+        id:
+          type: integer
+        received:
+          type: string
+          format: date-time
+        source:
+          type: string
+        platform:
+          $ref: "#/components/schemas/Platform"
+        version:
+          type: string
+        build:
+          type: string
+        system:
+          type: string
+        handled:
+          type: boolean
+        message:
+          type: string
+        place:
+          type: string
+        stack:
+          type: string
+          description: As it was sent.
+        frames:
+          type: array
+          items:
+            $ref: "#/components/schemas/Frame"
+        count:
+          type: integer
+    BuildInput:
+      type: object
+      required: [platform]
+      properties:
+        platform:
+          $ref: "#/components/schemas/Platform"
+        version:
+          type: string
+          maxLength: 40
+        patch:
+          type: integer
+          minimum: 0
+          default: 0
+          description: The number of a patch over the release; 0 is the release itself.
+        revision:
+          type: string
+          maxLength: 64
+          description: The commit it was built from.
+        repository:
+          type: string
+          maxLength: 200
+          description: Where a person reads that commit, such as `https://github.com/acme/app`.
+        roots:
+          type: object
+          maxProperties: 20
+          description: >-
+            The start of a frame's file to its folder in the repository, such as
+            `"package:shop/": "lib/"`. Frames under a root are the program's own, and link to their line.
+          additionalProperties:
+            type: string
+    Build:
+      type: object
+      required: [id, platform, version, patch, revision, repository, roots, created]
+      properties:
+        id:
+          type: string
+        platform:
+          $ref: "#/components/schemas/Platform"
+        version:
+          type: string
+        patch:
+          type: integer
+        revision:
+          type: string
+        repository:
+          type: string
+        roots:
+          type: object
+          additionalProperties:
+            type: string
+        created:
+          type: string
+          format: date-time
+    Symbol:
+      type: object
+      required: [name, kind, size, created]
+      properties:
+        name:
+          type: string
+        kind:
+          type: string
+          enum: [sourcemap]
+        size:
+          type: integer
+        created:
+          type: string
+          format: date-time
+    Login:
+      type: object
+      required: [code, name]
+      properties:
+        secret:
+          type: string
+          description: Only in the answer to the command line that asked.
+        code:
+          type: string
+          description: Shown by both the command line and the page, so the owner approves their own.
+        name:
+          type: string
+        link:
+          type: string
+          format: uri
+          description: The page where the owner answers.
+    Key:
+      type: object
+      required: [id, name, scope, created, used]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        scope:
+          $ref: "#/components/schemas/Scope"
+        created:
+          type: string
+          format: date-time
+        used:
+          type: [string, "null"]
+          format: date-time
+          description: The day it last worked.
+        secret:
+          type: string
+          description: Only when the key is made.
+    Table:
+      type: object
+      required: [columns, rows, cut]
+      properties:
+        columns:
+          type: array
+          items:
+            type: string
+        rows:
+          type: array
+          description: Each cell is text, a number or null.
+          items:
+            type: array
+            items:
+              type: [string, number, "null"]
+        cut:
+          type: boolean
+          description: There were more rows than are here.
+    Session:
+      type: object
+      required: [signedIn]
+      properties:
+        signedIn:
+          type: boolean

@@ -1,0 +1,175 @@
+// Package stack reads the stack traces Dart and browsers print, and tells one fault from another.
+package stack
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"path"
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+const (
+	// maxFrames is how much of a stack is kept.
+	maxFrames = 64
+	// fingerprintFrames is how many frames tell one fault from another: where it was thrown, whoever asked.
+	fingerprintFrames = 1
+	hexBase           = 16
+)
+
+// Frame is one line of a stack.
+type Frame struct {
+	Function string `json:"function"`
+	// File is where the code is, as the stack or the symbols name it.
+	File string `json:"file"`
+	// Line and Column count from 1, and are 0 when unknown.
+	Line   int `json:"line"`
+	Column int `json:"column"`
+	// Offset is the address in a WebAssembly module, when the frame is in one.
+	Offset int `json:"offset,omitempty"`
+	// Wasm says the frame is in a WebAssembly module.
+	Wasm bool `json:"wasm,omitempty"`
+	// Resolved says symbols turned a built file's position into the source's.
+	Resolved bool `json:"resolved,omitempty"`
+	// Built says the frame is in a file a build made, which only symbols make readable.
+	Built bool `json:"built,omitempty"`
+	// Library says the frame is in the language's or the framework's own code; [Classify] sets it.
+	Library bool `json:"library,omitempty"`
+}
+
+// Module is the name symbols for the frame's file are kept under: its last path segment.
+func (f *Frame) Module() string {
+	file := f.File
+	if cut := strings.IndexAny(file, "?#"); cut >= 0 {
+		file = file[:cut]
+	}
+	return path.Base(file)
+}
+
+// Readable says whether the frame names source code, not a position in a build's output.
+func (f *Frame) Readable() bool { return f.Resolved || (!f.Built && f.File != "") }
+
+// Classify marks the frames in the language's or the framework's own code, once their files are the sources'.
+func Classify(frames []Frame) {
+	for i := range frames {
+		frames[i].Library = frames[i].inLibrary()
+	}
+}
+
+func (f *Frame) inLibrary() bool {
+	for _, prefix := range []string{
+		"dart:", "org-dartlang-sdk:", "package:flutter/", "package:flutter_", "package:stack_trace/", "node:",
+	} {
+		if strings.HasPrefix(f.File, prefix) {
+			return true
+		}
+	}
+	return strings.Contains(f.File, "/dart-sdk/lib/") || strings.Contains(f.File, "/packages/flutter/lib/")
+}
+
+var (
+	// #0      Basket.pay (package:shop/basket.dart:88:15).
+	dartFrame = regexp.MustCompile(`^#\d+\s+(.*?) \((.+?)\)$`)
+	// file:line:column or file:line.
+	position = regexp.MustCompile(`^(.*?):(\d+)(?::(\d+))?$`)
+	// https://host/main.dart.64fe.wasm:wasm-function[1518]:0x17b311.
+	wasmPosition = regexp.MustCompile(`^(.*):wasm-function\[\d+\]:0x([0-9a-fA-F]+)$`)
+)
+
+// Parse reads the frames of a stack as text: Dart's, V8's, Firefox's or Safari's.
+func Parse(text string) []Frame {
+	frames := []Frame{}
+	for line := range strings.SplitSeq(text, "\n") {
+		line = strings.TrimSpace(line)
+		frame, ok := parseLine(line)
+		if !ok {
+			continue
+		}
+		frames = append(frames, frame)
+		if len(frames) == maxFrames {
+			break
+		}
+	}
+	return frames
+}
+
+func parseLine(line string) (Frame, bool) {
+	if found := dartFrame.FindStringSubmatch(line); found != nil {
+		return locate(found[1], found[2]), true
+	}
+	if rest, ok := strings.CutPrefix(line, "at "); ok {
+		// V8: "at function (location)" or "at location".
+		if open := strings.LastIndex(rest, " ("); open >= 0 && strings.HasSuffix(rest, ")") {
+			return locate(strings.TrimPrefix(rest[:open], "async "), rest[open+2:len(rest)-1]), true
+		}
+		return locate("", rest), true
+	}
+	// Firefox and Safari: "function@location", and "@location" for code with no name.
+	if at := strings.LastIndex(line, "@"); at >= 0 && strings.Contains(line[at:], ":") {
+		return locate(line[:at], line[at+1:]), true
+	}
+	return Frame{}, false
+}
+
+func locate(function, location string) Frame {
+	frame := Frame{Function: function, File: location}
+	if found := wasmPosition.FindStringSubmatch(location); found != nil {
+		offset, _ := strconv.ParseInt(found[2], hexBase, 64)
+		frame.File, frame.Offset, frame.Wasm, frame.Built = found[1], int(offset), true, true
+		return frame
+	}
+	if found := position.FindStringSubmatch(location); found != nil {
+		frame.File = found[1]
+		frame.Line, _ = strconv.Atoi(found[2])
+		frame.Column, _ = strconv.Atoi(found[3])
+	}
+	frame.Built = strings.HasPrefix(frame.File, "http://") || strings.HasPrefix(frame.File, "https://")
+	return frame
+}
+
+// Top is the first frame worth reading: the first readable one outside libraries, else the first readable one.
+func Top(frames []Frame) *Frame {
+	var first *Frame
+	for i := range frames {
+		if !frames[i].Readable() {
+			continue
+		}
+		if !frames[i].Library {
+			return &frames[i]
+		}
+		if first == nil {
+			first = &frames[i]
+		}
+	}
+	return first
+}
+
+var digits = regexp.MustCompile(`\d+(\.\d+)?`)
+
+// Fingerprint is what reports of one fault share.
+//
+// Faults are told apart by their kind, their type and the first readable frame outside libraries, without its line
+// number, so a fault keeps its issue from one build to the next and whatever called into it. A stack that says
+// nothing readable leaves the place the sender named, or else the message, with every number taken out.
+func Fingerprint(kind, errorType, place, message string, frames []Frame) string {
+	parts := []string{kind, errorType}
+	always := len(parts)
+	for i := range frames {
+		if frames[i].Readable() && !frames[i].Library {
+			parts = append(parts, frames[i].Function+"|"+frames[i].File)
+		}
+		if len(parts) == always+fingerprintFrames {
+			break
+		}
+	}
+	if len(parts) == always {
+		said := place
+		if said == "" {
+			said = message
+		}
+		parts = append(parts, digits.ReplaceAllString(said, "0"))
+	}
+	sum := sha256.Sum256([]byte(strings.Join(parts, "\n")))
+	return hex.EncodeToString(sum[:16])
+}

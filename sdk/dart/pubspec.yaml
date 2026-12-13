@@ -1,0 +1,14 @@
+name: crashjar
+description: Reports the errors a Dart or Flutter program runs into to a crashjar server.
+version: 0.1.0
+repository: https://github.com/meoyawn/crashjar
+publish_to: none
+
+environment:
+  sdk: ^3.8.0
+
+dependencies:
+  http: ^1.2.0
+
+dev_dependencies:
+  lints: ^6.0.0

@@ -1,0 +1,123 @@
+toolchains:
+  default: system
+fileGroups:
+  go:
+    - go.mod
+    - go.sum
+    - '**/*.go'
+    - '**/*.sql'
+  web:
+    - web/index.html
+    - web/package.json
+    - web/aube-lock.yaml
+    - web/tsconfig.json
+    - web/vite.config.ts
+    - web/src/**/*
+    - web/public/**/*
+  api:
+    - api/openapi.yaml
+  browser:
+    - sdk/browser/package.json
+    - sdk/browser/tsconfig.json
+    - sdk/browser/src/**/*
+  dart:
+    - sdk/dart/pubspec.yaml
+    - sdk/dart/lib/**/*
+    - sdk/dart/example/**/*
+tasks:
+  codegen:
+    description: >-
+      Generate the wire types of the dashboard and both SDKs from api/openapi.yaml with oasmith. The
+      SDKs' are committed, since a program takes an SDK straight from this repository; the dashboard's are not.
+    inputs: ['@group(api)']
+    outputs: [web/src/gen/**/*, sdk/browser/src/gen/**/*, sdk/dart/lib/src/gen/**/*]
+    script: |-
+      set -euo pipefail
+      for out in web/src/gen sdk/browser/src/gen; do
+        rm -rf "$out"
+        oasmith --openapi api/openapi.yaml --mode types --lang typescript --out "$out"
+      done
+      rm -rf sdk/dart/lib/src/gen
+      oasmith --openapi api/openapi.yaml --mode types --lang dart --out sdk/dart/lib/src/gen
+    options:
+      cache: true
+  web-install:
+    inputs: [web/package.json, web/aube-lock.yaml]
+    script: |-
+      set -euo pipefail
+      cd web && aube install --frozen-lockfile
+  web:
+    description: Build the dashboard that the binary embeds.
+    deps: [~:web-install, ~:codegen]
+    inputs: ['@group(web)', '@group(api)']
+    outputs: [web/dist/index.html, web/dist/assets]
+    script: |-
+      set -euo pipefail
+      cd web && aube run build && touch dist/.gitkeep
+    options:
+      cache: true
+  web-check:
+    deps: [~:web-install, ~:codegen]
+    inputs: ['@group(web)', '@group(api)']
+    script: |-
+      set -euo pipefail
+      cd web && aube run check
+    options:
+      cache: true
+  browser-install:
+    inputs: [sdk/browser/package.json, sdk/browser/aube-lock.yaml]
+    script: |-
+      set -euo pipefail
+      cd sdk/browser && aube install --frozen-lockfile
+  browser:
+    description: Build the browser SDK into sdk/browser/dist.
+    deps: [~:browser-install, ~:codegen]
+    inputs: ['@group(browser)', '@group(api)']
+    outputs: [sdk/browser/dist]
+    script: |-
+      set -euo pipefail
+      cd sdk/browser && aube run build
+    options:
+      cache: true
+  dart-check:
+    description: Analyze the Dart SDK, and see that both SDKs' committed wire types are the contract's.
+    deps: [~:codegen]
+    inputs: ['@group(dart)', '@group(api)']
+    script: |-
+      set -euo pipefail
+      git diff --exit-code -- sdk/dart/lib/src/gen sdk/browser/src/gen
+      cd sdk/dart && dart pub get && dart analyze --fatal-infos
+    options:
+      cache: true
+  lint:
+    deps: [~:web]
+    inputs: ['@group(go)', .golangci.yaml]
+    script: |-
+      set -euo pipefail
+      golangci-lint fmt
+      golangci-lint run ./...
+    options:
+      cache: true
+  e2e:
+    description: Drive the real binary over HTTP and as a command line, with both SDKs sending to it.
+    deps: [~:web, ~:browser]
+    inputs: ['@group(api)', '@group(go)', '@group(web)', '@group(browser)', '@group(dart)']
+    script: |-
+      set -euo pipefail
+      (cd sdk/dart && dart pub get)
+      go test -count=1 -timeout=5m ./e2e
+    options:
+      cache: true
+  build:
+    description: Build the binary into .cache, as VERSION.
+    deps: [~:web]
+    inputs: ['@group(go)', '@group(web)']
+    script: |-
+      set -euo pipefail
+      version="${VERSION:-dev}"
+      CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=${version#v}" -o .cache/crashjar ./cmd/crashjar
+  check:
+    deps: [~:lint, ~:web-check, ~:dart-check, ~:e2e]
+    inputs: []
+    options:
+      runInCI: false

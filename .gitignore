@@ -1,0 +1,11 @@
+.cache/
+.moon/cache/
+node_modules/
+web/dist/*
+!web/dist/.gitkeep
+sdk/browser/dist/
+sdk/dart/.dart_tool/
+sdk/dart/pubspec.lock
+*.sqlite
+*.test
+web/src/gen/
