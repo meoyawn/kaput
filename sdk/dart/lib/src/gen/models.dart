@@ -96,9 +96,10 @@ class Frame implements PublicJsonValue {
   final bool? library;
   final int line;
   final int? offset;
+  final bool? own;
   final bool? resolved;
   final bool? wasm;
-  const Frame({this.built,required this.column,required this.file,required this.function,this.library,required this.line,this.offset,this.resolved,this.wasm,});
+  const Frame({this.built,required this.column,required this.file,required this.function,this.library,required this.line,this.offset,this.own,this.resolved,this.wasm,});
   factory Frame.fromJson(Object? raw) {
     final map = expectPublicMap(raw);
     final built = (map["built"] == null ? null : expectPublicBool(map["built"]));
@@ -108,11 +109,12 @@ class Frame implements PublicJsonValue {
     final library = (map["library"] == null ? null : expectPublicBool(map["library"]));
     final line = expectPublicInt(requirePublicField(map,"line"));
     final offset = (map["offset"] == null ? null : expectPublicInt(map["offset"]));
+    final own = (map["own"] == null ? null : expectPublicBool(map["own"]));
     final resolved = (map["resolved"] == null ? null : expectPublicBool(map["resolved"]));
     final wasm = (map["wasm"] == null ? null : expectPublicBool(map["wasm"]));
-    return Frame(built: built,column: column,file: file,function: function,library: library,line: line,offset: offset,resolved: resolved,wasm: wasm,);
+    return Frame(built: built,column: column,file: file,function: function,library: library,line: line,offset: offset,own: own,resolved: resolved,wasm: wasm,);
   }
-  @override Map<String, Object?> toJson() => {if (built != null) "built": encodePublicJson(built),"column": encodePublicJson(column),"file": encodePublicJson(file),"function": encodePublicJson(function),if (library != null) "library": encodePublicJson(library),"line": encodePublicJson(line),if (offset != null) "offset": encodePublicJson(offset),if (resolved != null) "resolved": encodePublicJson(resolved),if (wasm != null) "wasm": encodePublicJson(wasm),};
+  @override Map<String, Object?> toJson() => {if (built != null) "built": encodePublicJson(built),"column": encodePublicJson(column),"file": encodePublicJson(file),"function": encodePublicJson(function),if (library != null) "library": encodePublicJson(library),"line": encodePublicJson(line),if (offset != null) "offset": encodePublicJson(offset),if (own != null) "own": encodePublicJson(own),if (resolved != null) "resolved": encodePublicJson(resolved),if (wasm != null) "wasm": encodePublicJson(wasm),};
 }
 
 class Issue implements PublicJsonValue {

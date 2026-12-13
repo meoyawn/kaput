@@ -4,8 +4,10 @@ package stack
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"maps"
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -34,8 +36,10 @@ type Frame struct {
 	Resolved bool `json:"resolved,omitempty"`
 	// Built says the frame is in a file a build made, which only symbols make readable.
 	Built bool `json:"built,omitempty"`
-	// Library says the frame is in the language's or the framework's own code; [Classify] sets it.
+	// Library says the frame is in the language's, the framework's or a package's code; [Classify] sets it.
 	Library bool `json:"library,omitempty"`
+	// Own says the frame is under one of its build's roots, and File is its path in the repository.
+	Own bool `json:"own,omitempty"`
 }
 
 // Module is the name symbols for the frame's file are kept under: its last path segment.
@@ -51,9 +55,21 @@ func (f *Frame) Module() string {
 func (f *Frame) Readable() bool { return f.Resolved || (!f.Built && f.File != "") }
 
 // Classify marks the frames in the language's or the framework's own code, once their files are the sources'.
-func Classify(frames []Frame) {
+func Classify(frames []Frame, roots map[string]string) {
+	prefixes := slices.SortedFunc(maps.Keys(roots), func(a, b string) int { return len(b) - len(a) })
 	for i := range frames {
-		frames[i].Library = frames[i].inLibrary()
+		frame := &frames[i]
+		if !frame.Readable() {
+			continue
+		}
+		at := slices.IndexFunc(prefixes, func(prefix string) bool { return strings.HasPrefix(frame.File, prefix) })
+		if at >= 0 {
+			frame.File, frame.Own = roots[prefixes[at]]+strings.TrimPrefix(frame.File, prefixes[at]), true
+
+			continue
+		}
+		// A build that says where its own code is has no other.
+		frame.Library = len(roots) > 0 || frame.inLibrary()
 	}
 }
 
@@ -65,7 +81,8 @@ func (f *Frame) inLibrary() bool {
 			return true
 		}
 	}
-	return strings.Contains(f.File, "/dart-sdk/lib/") || strings.Contains(f.File, "/packages/flutter/lib/")
+	return strings.Contains(f.File, "/dart-sdk/lib/") || strings.Contains(f.File, "/packages/flutter/lib/") ||
+		strings.Contains(f.File, "/.pub-cache/")
 }
 
 var (

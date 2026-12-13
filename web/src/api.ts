@@ -81,13 +81,7 @@ export const moment = (at: string) =>
 
 /** Where a person reads a frame's line at its build's commit, when the build says. */
 export function sourceLink(frame: Frame, build: Build | undefined) {
-  if (!build?.repository || !build.revision || frame.line === 0) return null
-  for (const [prefix, folder] of Object.entries(
-    build.roots as Record<string, string>,
-  )) {
-    if (!frame.file.startsWith(prefix)) continue
-    const path = folder + frame.file.slice(prefix.length)
-    return `${build.repository}/blob/${build.revision}/${path}#L${frame.line}`
-  }
-  return null
+  if (!build?.repository || !build.revision || !frame.own || frame.line === 0)
+    return null
+  return `${build.repository}/blob/${build.revision}/${frame.file}#L${frame.line}`
 }

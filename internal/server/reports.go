@@ -152,7 +152,12 @@ func (s *Server) file(r *http.Request, body *reportBody, platform store.Platform
 		// The report is worth keeping unreadable.
 		s.log.WarnContext(r.Context(), "symbols failed", "error", err)
 	}
-	stack.Classify(frames)
+	// The frames under a root of the build are the program's own, wherever its build machine kept them.
+	var roots map[string]string
+	if build, err := s.store.Build(r.Context(), body.Build); err == nil && build != nil {
+		roots = build.Roots
+	}
+	stack.Classify(frames, roots)
 	fault := store.Fault{
 		Fingerprint: stack.Fingerprint(kind.String(), errorType, each.Place, each.Message, frames),
 		Kind:        kind, Type: errorType,

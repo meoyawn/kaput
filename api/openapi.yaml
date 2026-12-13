@@ -611,7 +611,12 @@ components:
           description: A source map turned the built file's position into the source's.
         library:
           type: boolean
-          description: The frame is in the language's or the framework's own code.
+          description: The frame is in the language's, the framework's or a package's code.
+        own:
+          type: boolean
+          description: >-
+            The frame is under one of its build's roots: `file` is its path in the repository, wherever the
+            machine that built it kept the file.
     Tally:
       type: object
       required: [name, count]
@@ -779,7 +784,9 @@ components:
           maxProperties: 20
           description: >-
             The start of a frame's file to its folder in the repository, such as
-            `"package:shop/": "lib/"`. Frames under a root are the program's own, and link to their line.
+            `"package:shop/": "lib/"`, the longest that fits. Frames under a root are the program's own: they
+            are named by their path in the repository and link to their line, and the rest of a build with
+            roots is a library's.
           additionalProperties:
             type: string
     Build:

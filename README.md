@@ -117,7 +117,9 @@ oops build "$GITHUB_SHA" --platform web --version 1.2.0 \
 The program sends the same ID as `build`. A source map is kept under the name of the built file it
 describes, which is how frames find it: its own name without `.map`, or the name after `=`
 (`main.dart.wasm.map=main.dart.64fe297f.wasm`). `--root` says where a frame's file is in the
-repository, and marks those frames as the program's own.
+repository, by how the stack or the source map names it (`package:shop/`, or the folder the build
+machine kept it in: `file:///home/runner/work/shop/shop/`). Those frames are the program's own:
+named by their path in the repository, linked to their line, and the ones that tell faults apart.
 
 ## Read them
 

@@ -46,12 +46,13 @@ func TestSourceMaps(t *testing.T) {
 	issues := read[[]issue](s, "/api/issues")
 	expect(t, "issues", len(issues), 1)
 	expect(t, "the type's own name", issues[0].Type, "SignInRequired")
-	expect(t, "top frame", issues[0].Top, "package:shop/errors.dart:12")
+	// Named by where it is in the repository, as the build's root says.
+	expect(t, "top frame", issues[0].Top, "lib/errors.dart:12")
 	one := read[detail](s, "/api/issues/"+itoa(issues[0].ID))
 	frames := one.Reports[0].Frames
-	expect(t, "thrower", frames[0], frame{File: "package:shop/errors.dart", Line: 12, Column: 5, Resolved: true})
+	expect(t, "thrower", frames[0], frame{File: "lib/errors.dart", Line: 12, Column: 5, Resolved: true})
 	expect(t, "caller", frames[1], frame{
-		Function: "playerInfo", File: "package:shop/youtube.dart", Line: 1279, Column: 7, Resolved: true,
+		Function: "playerInfo", File: "lib/youtube.dart", Line: 1279, Column: 7, Resolved: true,
 	})
 	expect(t, "nothing maps it", frames[2].Resolved, false)
 	expect(t, "browser", one.Reports[0].System, "Chrome on macOS")
@@ -62,7 +63,8 @@ func TestSourceMaps(t *testing.T) {
 		{line: 5400, column: 20, source: 0, sourceLine: 11, sourceColumn: 4, name: -1},
 		{line: 107000, column: 10, source: 1, sourceLine: 1290, sourceColumn: 6, name: 1},
 	})
-	s.run(s.as(ci), "build", "9a0b1c2", "--platform", "web", "--version", "1.0.1", second)
+	s.run(s.as(ci), "build", "9a0b1c2", "--platform", "web", "--version", "1.0.1",
+		"--root", "package:shop/=lib/", second)
 	s.report(object{"platform": "web", "version": "1.0.1", "build": "9a0b1c2", "errors": []object{{
 		"type": "minified:a3X", "place": "stream: fetching failed",
 		"stack": "Error\n    at z (https://shop.test/main.dart.bbb222.js:5401:29)\n" +
@@ -81,7 +83,7 @@ func TestSourceMaps(t *testing.T) {
 	}}})
 	captions := read[[]issue](s, "/api/issues?q=CaptionsRefused")
 	expect(t, "wasm issue", len(captions), 1)
-	expect(t, "wasm top", captions[0].Top, "M.Player.open (package:shop/player.dart:88)")
+	expect(t, "wasm top", captions[0].Top, "M.Player.open (lib/player.dart:88)")
 
 	// A build with no map stays as it was sent, under an issue of its own kind.
 	s.report(object{"platform": "web", "errors": []object{{

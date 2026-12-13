@@ -26,6 +26,7 @@ export interface Frame {
     library?: boolean;
     line: number;
     offset?: number;
+    own?: boolean;
     resolved?: boolean;
     wasm?: boolean;
 }
