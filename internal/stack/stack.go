@@ -75,7 +75,8 @@ func Classify(frames []Frame, roots map[string]string) {
 
 func (f *Frame) inLibrary() bool {
 	for _, prefix := range []string{
-		"dart:", "org-dartlang-sdk:", "package:flutter/", "package:flutter_", "package:stack_trace/", "node:", "bun:",
+		"dart:", "org-dartlang-sdk:", "package:flutter/", "package:flutter_", "package:logging/",
+		"package:oops/", "package:stack_trace/", "node:", "bun:",
 	} {
 		if strings.HasPrefix(f.File, prefix) {
 			return true
@@ -162,19 +163,31 @@ func Top(frames []Frame) *Frame {
 	return first
 }
 
-var digits = regexp.MustCompile(`\d+(\.\d+)?`)
+var (
+	duration = regexp.MustCompile(`\d+(?:\.\d+)?(?:ns|us|µs|ms|s)\b`)
+	digits   = regexp.MustCompile(`\d+(?:\.\d+)?`)
+)
+
+// canonicalFunction drops runtime-specific prefixes and suffixes (such as dart2wasm's "M." prefix
+// and " inner" / " (body)" async suffixes) so the same fault across native and web shares one issue.
+func canonicalFunction(name string) string {
+	name = strings.TrimPrefix(name, "M.")
+	name = strings.TrimSuffix(name, " inner")
+	name = strings.TrimSuffix(name, " (body)")
+	return name
+}
 
 // Fingerprint is what reports of one fault share.
 //
 // Faults are told apart by their kind, their type and the first readable frame outside libraries, without its line
 // number, so a fault keeps its issue from one build to the next and whatever called into it. A stack that says
-// nothing readable leaves the place the sender named, or else the message, with every number taken out.
+// nothing readable leaves the place the sender named, or else the message, with every number and duration taken out.
 func Fingerprint(kind, errorType, place, message string, frames []Frame) string {
 	parts := []string{kind, errorType}
 	always := len(parts)
 	for i := range frames {
 		if frames[i].Readable() && !frames[i].Library {
-			parts = append(parts, frames[i].Function+"|"+frames[i].File)
+			parts = append(parts, canonicalFunction(frames[i].Function)+"|"+frames[i].File)
 		}
 		if len(parts) == always+fingerprintFrames {
 			break
@@ -185,6 +198,7 @@ func Fingerprint(kind, errorType, place, message string, frames []Frame) string 
 		if said == "" {
 			said = message
 		}
+		said = duration.ReplaceAllString(said, "0")
 		parts = append(parts, digits.ReplaceAllString(said, "0"))
 	}
 	sum := sha256.Sum256([]byte(strings.Join(parts, "\n")))

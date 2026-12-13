@@ -30,9 +30,9 @@ func TestIssues(t *testing.T) {
 	s.report(object{"platform": "macos", "version": "1.0.1", "errors": []object{
 		{"type": "PaymentDeclined", "place": "checkout: retry failed", "stack": dart("1301"), "handled": false},
 	}})
-	// No stack: the place tells faults apart, whatever its numbers.
+	// No stack: the place tells faults apart, whatever its numbers or duration units.
 	s.report(object{"platform": "android", "version": "1.0.1", "errors": []object{
-		{"type": "InvalidCoupon", "place": "cart: coupon failed after 75ms"},
+		{"type": "InvalidCoupon", "place": "cart: coupon failed after 3.7s"},
 	}})
 
 	issues := read[[]issue](s, "/api/issues?state=open")

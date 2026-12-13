@@ -7,3 +7,7 @@ node = "26.13.1"
 "github:responsibleapi/oasmith" = "0.1.0"
 # The Dart SDK's analysis, and the program the tests send reports with.
 dart = "3.14.3"
+
+[env]
+# Mise provisions every tool; Moon must never look for or run proto.
+MOON_TOOLCHAIN_FORCE_GLOBALS = "true"

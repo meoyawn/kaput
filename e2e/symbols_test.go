@@ -74,7 +74,14 @@ func TestSourceMaps(t *testing.T) {
 	expect(t, "still one issue", len(issues), 1)
 	expect(t, "times", issues[0].Count, 2)
 
-	// WebAssembly frames carry the function's name and an address in the module.
+	// WebAssembly frames carry the function's name and an address in the module, and group with
+	// the matching native Dart frame despite dart2wasm's "M." prefix.
+	s.run(s.as(ci), "build", "macos-1.0.0", "--platform", "macos", "--version", "1.0.0", "--revision", "8f3c2d1e",
+		"--repository", "https://github.com/acme/shop", "--root", "package:shop/=lib/")
+	s.report(object{"platform": "macos", "version": "1.0.0", "build": "macos-1.0.0", "errors": []object{{
+		"type":  "ReceiptUnavailable",
+		"stack": "#0      Checkout.submit (package:shop/checkout.dart:88:7)",
+	}}})
 	s.report(object{"platform": "web", "version": "1.0.0", "build": "8f3c2d1", "errors": []object{{
 		"type": "ReceiptUnavailable",
 		"stack": "    at M.Checkout.submit (https://shop.test/main.dart.ccc333.wasm:wasm-function[1470]:0x17a33d)\n" +
@@ -83,6 +90,7 @@ func TestSourceMaps(t *testing.T) {
 	}}})
 	receipts := read[[]issue](s, "/api/issues?q=ReceiptUnavailable")
 	expect(t, "wasm issue", len(receipts), 1)
+	expect(t, "wasm and native share one issue", receipts[0].Count, 2)
 	expect(t, "wasm top", receipts[0].Top, "M.Checkout.submit (lib/checkout.dart:88)")
 
 	// A build with no map stays as it was sent, under an issue of its own kind.
