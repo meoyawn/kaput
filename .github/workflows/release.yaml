@@ -32,13 +32,13 @@ jobs:
           mkdir -p dist
           for target in linux/amd64 linux/arm64 darwin/arm64; do
             CGO_ENABLED=0 GOOS="${target%/*}" GOARCH="${target#*/}" go build -trimpath \
-              -ldflags="-s -w -X main.version=${VERSION#v}" -o "dist/crashjar-${target%/*}-${target#*/}" ./cmd/crashjar
+              -ldflags="-s -w -X main.version=${VERSION#v}" -o "dist/oops-${target%/*}-${target#*/}" ./cmd/oops
           done
-          dist/crashjar-linux-amd64 version
-          cd dist && sha256sum crashjar-* > checksums.txt
+          dist/oops-linux-amd64 version
+          cd dist && sha256sum oops-* > checksums.txt
       - uses: actions/attest-build-provenance@v4
         with:
-          subject-path: dist/crashjar-*
+          subject-path: dist/oops-*
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}

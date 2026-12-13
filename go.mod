@@ -1,4 +1,4 @@
-module github.com/meoyawn/crashjar
+module github.com/meoyawn/oops
 
 go 1.27.4
 

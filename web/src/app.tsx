@@ -24,7 +24,7 @@ export function App() {
             <header class="top">
               <a class="brand" href="/">
                 <Mark />
-                crashjar
+                oops
               </a>
               <nav>
                 <a

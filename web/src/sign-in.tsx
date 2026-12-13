@@ -24,7 +24,7 @@ export function SignInPage() {
   return (
     <main class="door">
       <Mark />
-      <h1>crashjar</h1>
+      <h1>oops</h1>
       <form class="door-form" method="post" onSubmit={enter}>
         <input
           type="text"

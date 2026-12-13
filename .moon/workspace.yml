@@ -1,6 +1,6 @@
-defaultProject: crashjar
+defaultProject: oops
 projects:
-  crashjar: .
+  oops: .
 versionConstraint: ">=2.5.4 <3.0.0"
 vcs:
   client: git

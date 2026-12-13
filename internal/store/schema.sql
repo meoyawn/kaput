@@ -12,7 +12,7 @@ CREATE TABLE IF NOT EXISTS sessions (
   expires INTEGER NOT NULL
 ) STRICT;
 
--- What a program holds instead of the owner key: made in the dashboard, or by `crashjar login`.
+-- What a program holds instead of the owner key: made in the dashboard, or by `oops login`.
 CREATE TABLE IF NOT EXISTS keys (
   id INTEGER PRIMARY KEY,
   name TEXT NOT NULL,

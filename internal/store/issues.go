@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/meoyawn/crashjar/internal/stack"
+	"github.com/meoyawn/oops/internal/stack"
 )
 
 const (

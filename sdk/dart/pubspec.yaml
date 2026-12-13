@@ -1,7 +1,7 @@
-name: crashjar
-description: Reports the errors a Dart or Flutter program runs into to a crashjar server.
+name: oops
+description: Reports the errors a Dart or Flutter program runs into to an oops server.
 version: 0.1.0
-repository: https://github.com/meoyawn/crashjar
+repository: https://github.com/meoyawn/oops
 publish_to: none
 
 environment:

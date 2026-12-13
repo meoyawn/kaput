@@ -14,9 +14,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/meoyawn/crashjar/api"
-	"github.com/meoyawn/crashjar/internal/store"
-	"github.com/meoyawn/crashjar/internal/symbols"
+	"github.com/meoyawn/oops/api"
+	"github.com/meoyawn/oops/internal/store"
+	"github.com/meoyawn/oops/internal/symbols"
 )
 
 const (

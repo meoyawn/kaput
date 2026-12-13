@@ -9,7 +9,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/meoyawn/crashjar/internal/stack"
+	"github.com/meoyawn/oops/internal/stack"
 )
 
 // kept is how many read maps stay in memory: a web build has two, its WebAssembly and its JavaScript.
@@ -117,7 +117,7 @@ func (r *Resolver) table(name string) (*table, error) {
 	return read, nil
 }
 
-// Check says whether bytes are a source map crashjar can read.
+// Check says whether bytes are a source map oops can read.
 func Check(raw []byte) error {
 	_, err := newTable("upload", raw)
 	return err

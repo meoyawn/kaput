@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/meoyawn/crashjar/internal/store"
+	"github.com/meoyawn/oops/internal/store"
 )
 
 const maxName = 60
@@ -25,9 +25,9 @@ func (s *Server) routeAuth(mux *http.ServeMux) {
 // cookieName is bound to the host when the dashboard is served over HTTPS.
 func (s *Server) cookieName() string {
 	if s.options.Base.Scheme == "https" {
-		return "__Host-crashjar"
+		return "__Host-oops"
 	}
-	return "crashjar"
+	return "oops"
 }
 
 func (s *Server) setCookie(w http.ResponseWriter, token string, maxAge int) {

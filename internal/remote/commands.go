@@ -39,7 +39,7 @@ func Login(ctx context.Context, origin, name string, output io.Writer, open func
 	if err := client.send(ctx, http.MethodPost, "/api/logins", map[string]string{"name": name}, &login); err != nil {
 		return err
 	}
-	fmt.Fprintf(output, "Open this in a browser signed in to crashjar, and approve code %s:\n\n  %s\n\n",
+	fmt.Fprintf(output, "Open this in a browser signed in to oops, and approve code %s:\n\n  %s\n\n",
 		login.Code, login.Link)
 	open(login.Link)
 	client.key = login.Secret

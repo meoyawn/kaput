@@ -1,4 +1,4 @@
-// Reports the errors a page runs into to a crashjar server (`POST /v1/reports`
+// Reports the errors a page runs into to an oops server (`POST /v1/reports`
 // of its openapi.yaml). No dependencies, and nothing that says who reads the
 // page: no cookie, no ID. What a message may say of them is the page's to cut
 // out, with `scrub`.
@@ -10,7 +10,7 @@ export type Options = {
   /** Which part of the product this is. Default: `website`. */
   source?: string
   version?: string
-  /** The build's ID, as its CI gave it to `crashjar build`, such as its commit. */
+  /** The build's ID, as its CI gave it to `oops build`, such as its commit. */
   build?: string
   /** Whether reports may go, now. Default: always. */
   allowed?: () => boolean
@@ -24,7 +24,7 @@ export type Options = {
   apartMs?: number
 }
 
-export type Crashjar = {
+export type Oops = {
   /** Reports an error something caught; `place` says what the page was doing. */
   report(error: unknown, place?: string): void
   /** Sends what waits, now. */
@@ -50,7 +50,7 @@ const firstLine = (text: string) => (text.split("\n")[0] ?? "").trim()
 const withoutQueries = (stack: string) =>
   stack.replace(/(\bhttps?:\/\/[^\s?"'<>]+)\?[^\s"'<>):]*/g, "$1?…")
 
-export function crashjar(options: Options): Crashjar {
+export function oops(options: Options): Oops {
   const allowed = options.allowed ?? (() => true)
   const scrub = options.scrub ?? firstLine
   const gather = options.gatherMs ?? 5000

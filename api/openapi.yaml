@@ -1,16 +1,16 @@
 openapi: 3.2.0
 info:
-  title: crashjar
+  title: oops
   version: 1.0.0
   description: >-
     Error tracking in one binary. A program reports the errors it runs into (`/v1/reports`, which the
     SDKs in `sdk/` call), a release's CI says what it built and uploads what makes that build's stacks
     readable (`/v1/builds`, `/v1/symbols`), and a person reads the issues in the dashboard or with the
-    `crashjar` command line (`/api`).
+    `oops` command line (`/api`).
 
 
     One installation is one project. The owner key signs in to the dashboard and nothing else; a
-    program holds a key of its own, made in the dashboard or by `crashjar login`.
+    program holds a key of its own, made in the dashboard or by `oops login`.
 tags:
   - name: send
     description: What a program that runs into errors calls. No credentials.
@@ -468,11 +468,11 @@ components:
     key:
       type: http
       scheme: bearer
-      description: A key made in the dashboard or by `crashjar login`.
+      description: A key made in the dashboard or by `oops login`.
     cookie:
       type: apiKey
       in: cookie
-      name: __Host-crashjar
+      name: __Host-oops
       description: The dashboard, signed in with the owner key.
   parameters:
     IssueID:

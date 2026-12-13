@@ -1,9 +1,9 @@
 {
-  "name": "crashjar",
+  "name": "oops",
   "version": "0.1.0",
-  "description": "Reports the errors a page runs into to a crashjar server.",
+  "description": "Reports the errors a page runs into to an oops server.",
   "license": "MIT",
-  "repository": "github:meoyawn/crashjar",
+  "repository": "github:meoyawn/oops",
   "type": "module",
   "exports": {
     ".": {

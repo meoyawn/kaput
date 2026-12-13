@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/meoyawn/crashjar/internal/store"
+	"github.com/meoyawn/oops/internal/store"
 )
 
 func (s *Server) routeKeys(mux *http.ServeMux) {

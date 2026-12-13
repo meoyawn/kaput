@@ -1,4 +1,4 @@
-// Command crashjar is error tracking in one binary: the server, and the command line that reads it.
+// Command oops is error tracking in one binary: the server, and the command line that reads it.
 package main
 
 import (
@@ -20,30 +20,30 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/meoyawn/crashjar/internal/remote"
-	"github.com/meoyawn/crashjar/internal/server"
-	"github.com/meoyawn/crashjar/internal/store"
-	"github.com/meoyawn/crashjar/web"
+	"github.com/meoyawn/oops/internal/remote"
+	"github.com/meoyawn/oops/internal/server"
+	"github.com/meoyawn/oops/internal/store"
+	"github.com/meoyawn/oops/web"
 	"golang.org/x/sync/errgroup"
 )
 
-const usage = `crashjar is error tracking in one binary.
+const usage = `oops is error tracking in one binary.
 
 On the server:
-  crashjar serve   --data DIR --base URL [--listen ADDR] [--trust-proxy]
-  crashjar owner   --data DIR          print a new owner key, which signs in to the dashboard
+  oops serve   --data DIR --base URL [--listen ADDR] [--trust-proxy]
+  oops owner   --data DIR          print a new owner key, which signs in to the dashboard
 
 Anywhere, as yourself:
-  crashjar login URL                   ask the dashboard's owner to let this computer in
-  crashjar logout
-  crashjar issues  [--state open|fixed|ignored|all] [--platform P] [--source S] [--search TEXT] [--json]
-  crashjar show ID [--json]            an issue, its latest stack and reports
-  crashjar fix ID | ignore ID | reopen ID
-  crashjar builds  [--json]
-  crashjar sql 'SELECT ...' [--json]   read-only SQL over the SQLite schema (crashjar sql .schema prints it)
+  oops login URL                   ask the dashboard's owner to let this computer in
+  oops logout
+  oops issues  [--state open|fixed|ignored|all] [--platform P] [--source S] [--search TEXT] [--json]
+  oops show ID [--json]            an issue, its latest stack and reports
+  oops fix ID | ignore ID | reopen ID
+  oops builds  [--json]
+  oops sql 'SELECT ...' [--json]   read-only SQL over the SQLite schema (oops sql .schema prints it)
 
-In CI, with CRASHJAR_URL and CRASHJAR_KEY (a key of the upload scope, made in the dashboard):
-  crashjar build ID --platform P [--version V] [--patch N] [--revision COMMIT] [--repository URL]
+In CI, with OOPS_URL and OOPS_KEY (a key of the upload scope, made in the dashboard):
+  oops build ID --platform P [--version V] [--patch N] [--revision COMMIT] [--repository URL]
                     [--root PREFIX=FOLDER]... [MAP[=BUILT FILE]]...
 
 "build" says what a build was made from and uploads its source maps. A map is kept under the name of
@@ -67,7 +67,7 @@ func main() {
 		os.Exit(exitUsage)
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "crashjar:", err)
+		fmt.Fprintln(os.Stderr, "oops:", err)
 		os.Exit(1)
 	}
 }

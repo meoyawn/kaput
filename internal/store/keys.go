@@ -42,7 +42,7 @@ func NewScopeFromValue(value string) (Scope, error) {
 
 // NewOwnerKey makes the key that signs in to the dashboard, replacing the one before and signing every browser out.
 func (s *Store) NewOwnerKey(ctx context.Context) (string, error) {
-	key := newSecret("cjo_")
+	key := newSecret("oops_owner_")
 	err := s.transact(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, "DELETE FROM sessions"); err != nil {
 			return fmt.Errorf("sign browsers out: %w", err)
@@ -80,7 +80,7 @@ type APIKey struct {
 
 // NewAPIKey makes a key and returns its secret, which is not kept.
 func (s *Store) NewAPIKey(ctx context.Context, name string, scope Scope) (*APIKey, string, error) {
-	secret, now := newSecret("cj_"+scope.value+"_"), s.now()
+	secret, now := newSecret("oops_"+scope.value+"_"), s.now()
 	result, err := s.db.ExecContext(ctx, "INSERT INTO keys (name, scope, digest, created) VALUES (?, ?, ?, ?)",
 		name, scope.value, digest(secret), now.Unix())
 	if err != nil {
@@ -167,7 +167,7 @@ type Login struct {
 // NewLogin starts a command line's sign-in.
 func (s *Store) NewLogin(ctx context.Context, name string) (*Login, error) {
 	login := &Login{
-		ID: newSecret("")[:22], Secret: newSecret("cj_" + scopeIssues + "_"), Name: name,
+		ID: newSecret("")[:22], Secret: newSecret("oops_" + scopeIssues + "_"), Name: name,
 		Code: fmt.Sprintf("%X", []byte(newSecret(""))[:codeBytes]),
 	}
 	if _, err := s.db.ExecContext(ctx, "INSERT INTO logins VALUES (?, ?, ?, ?, ?)",

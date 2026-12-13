@@ -1,17 +1,17 @@
-/// Reports the errors a Dart or Flutter program runs into to a crashjar server
+/// Reports the errors a Dart or Flutter program runs into to an oops server
 /// (`POST /v1/reports` of its `openapi.yaml`).
 ///
 /// ```dart
-/// final crashjar = Crashjar(Uri.parse('https://errors.example.com'), version: '1.2.0', build: commit);
-/// FlutterError.onError = (details) => crashjar.report(details.exception, details.stack, handled: false);
+/// final oops = Oops(Uri.parse('https://errors.example.com'), version: '1.2.0', build: commit);
+/// FlutterError.onError = (details) => oops.report(details.exception, details.stack, handled: false);
 /// PlatformDispatcher.instance.onError = (error, stack) {
-///   crashjar.report(error, stack, handled: false);
+///   oops.report(error, stack, handled: false);
 ///   return true;
 /// };
 /// ```
 ///
 /// It sends nothing that says who runs the program: no ID of the install or the person. What an
-/// error's message may say of them is the program's to cut out, with [Crashjar.scrub].
+/// error's message may say of them is the program's to cut out, with [Oops.scrub].
 library;
 
 import 'dart:async';
@@ -30,10 +30,10 @@ const _messageLength = 500;
 const _placeLength = 200;
 const _stackLength = 16000;
 
-/// Sends errors to a crashjar server: the same one many times as one with a count, and not more
+/// Sends errors to an oops server: the same one many times as one with a count, and not more
 /// often than [apart].
-final class Crashjar {
-  Crashjar(
+final class Oops {
+  Oops(
     this.server, {
     this.source = 'app',
     String? platform,
@@ -63,7 +63,7 @@ final class Crashjar {
   /// The program's version, such as `1.2.0`. Set it once known, before the first report goes.
   String? version;
 
-  /// The build's ID, as its CI gave it to `crashjar build`, such as its commit.
+  /// The build's ID, as its CI gave it to `oops build`, such as its commit.
   String? build;
 
   /// The system it runs on, such as `iOS 19.2`.
@@ -98,11 +98,12 @@ final class Crashjar {
   ///
   /// [place] says the part of the program that ran into it and what it was doing. [handled] is
   /// false for an error nothing caught. [type] is the error's kind when its runtime type's name
-  /// isn't it (a build may shorten the name to nothing readable).
-  void report(Object error, StackTrace? stack, {String? place, bool handled = true, String? type}) {
+  /// isn't it (a build may shorten the name to nothing readable). [message] is what to say of it
+  /// in place of its own text, already fit to send: [scrub] leaves it alone.
+  void report(Object error, StackTrace? stack, {String? place, bool handled = true, String? type, String? message}) {
     if (_closed || !allowed()) return;
     final kind = _cut(type ?? '${error.runtimeType}', _typeLength);
-    final said = scrub('$error');
+    final said = message ?? scrub('$error');
     final waiting = _Waiting(
       type: kind.isEmpty ? 'Error' : kind,
       // A kind alone is the whole message of many errors.

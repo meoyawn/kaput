@@ -1,6 +1,6 @@
 import 'dart:io';
 
-/// The platform this program runs on, as crashjar names it, and its system's version.
+/// The platform this program runs on, as oops names it, and its system's version.
 String get platform => Platform.operatingSystem;
 
 String? get system => switch (Platform.operatingSystem) {

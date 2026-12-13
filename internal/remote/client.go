@@ -1,4 +1,4 @@
-// Package remote is the command line's side of a crashjar server somewhere else.
+// Package remote is the command line's side of an oops server somewhere else.
 package remote
 
 import (
@@ -31,17 +31,17 @@ type Settings struct {
 	Key string `json:"key"`
 }
 
-// settingsPath is the file `crashjar login` writes.
+// settingsPath is the file `oops login` writes.
 func settingsPath() (string, error) {
 	directory, err := os.UserConfigDir()
 	if err != nil {
 		return "", fmt.Errorf("find the settings directory: %w", err)
 	}
-	return filepath.Join(directory, "crashjar", "settings.json"), nil
+	return filepath.Join(directory, "oops", "settings.json"), nil
 }
 
-// Load reads the settings: the environment's CRASHJAR_URL and CRASHJAR_KEY, which CI sets, over the file
-// `crashjar login` wrote.
+// Load reads the settings: the environment's OOPS_URL and OOPS_KEY, which CI sets, over the file
+// `oops login` wrote.
 func Load(environment func(string) string) (*Settings, error) {
 	settings := &Settings{}
 	path, err := settingsPath()
@@ -56,10 +56,10 @@ func Load(environment func(string) string) (*Settings, error) {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("read settings %q: %w", path, err)
 	}
-	if given := environment("CRASHJAR_URL"); given != "" {
+	if given := environment("OOPS_URL"); given != "" {
 		settings.URL = given
 	}
-	if given := environment("CRASHJAR_KEY"); given != "" {
+	if given := environment("OOPS_KEY"); given != "" {
 		settings.Key = given
 	}
 	return settings, nil
@@ -115,7 +115,7 @@ func NewClient(origin, key string) (*Client, error) {
 // Connect prepares calls with the settings, which must be whole.
 func Connect(settings *Settings) (*Client, error) {
 	if settings.URL == "" || settings.Key == "" {
-		return nil, errors.New("not signed in: run `crashjar login URL`, or set CRASHJAR_URL and CRASHJAR_KEY")
+		return nil, errors.New("not signed in: run `oops login URL`, or set OOPS_URL and OOPS_KEY")
 	}
 	return NewClient(settings.URL, settings.Key)
 }

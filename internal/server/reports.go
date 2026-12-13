@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/meoyawn/crashjar/internal/stack"
-	"github.com/meoyawn/crashjar/internal/store"
+	"github.com/meoyawn/oops/internal/stack"
+	"github.com/meoyawn/oops/internal/store"
 )
 
 const (
