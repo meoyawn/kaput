@@ -67,7 +67,7 @@ dependencies:
     git:
       url: https://github.com/meoyawn/oops.git
       path: sdk/dart
-      ref: v0.1.0
+      ref: v0.1.1
 ```
 
 ```dart
@@ -92,7 +92,7 @@ program whether reports may go; `scrub` cuts out of a message what could say who
 ### Browser
 
 ```sh
-aube add "github:meoyawn/oops#v0.1.0&path:/sdk/browser"
+aube add "github:meoyawn/oops#v0.1.1&path:/sdk/browser"
 ```
 
 ```ts
