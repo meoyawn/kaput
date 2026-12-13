@@ -30,5 +30,5 @@ jobs:
           key: go-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.toml', 'go.sum') }}-${{ github.sha }}
           restore-keys: |
             go-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.toml', 'go.sum') }}-
-      - name: Check
-        run: moon run :check
+      - name: Check affected tasks
+        run: moon ci
