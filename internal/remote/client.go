@@ -2,6 +2,7 @@
 package remote
 
 import (
+	"archive/tar"
 	"bytes"
 	"compress/gzip"
 	"context"
@@ -16,6 +17,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"golang.org/x/sync/errgroup"
 )
 
 const (
@@ -23,6 +26,10 @@ const (
 	ownerOnlyFile      = 0o600
 	callTimeout        = 10 * time.Minute
 	maxAnswer          = 64 << 20
+	// maxBatchFiles and maxBatchBytes keep each symbol archive well under the server's limits.
+	maxBatchFiles     = 1000
+	maxBatchBytes     = 128 << 20
+	uploadConcurrency = 8
 )
 
 // Settings are where the server is and the key that opens it.
@@ -182,6 +189,12 @@ func (c *Client) send(ctx context.Context, method, path string, body, into any) 
 	return c.call(ctx, method, path, bytes.NewReader(raw), http.Header{"Content-Type": {"application/json"}}, into)
 }
 
+// SourceMap is a local source map file and the built file name it describes.
+type SourceMap struct {
+	Name string
+	Path string
+}
+
 // UploadSourceMap sends a source map, packed, under the name of the built file it describes.
 func (c *Client) UploadSourceMap(ctx context.Context, name, path string) error {
 	raw, err := os.ReadFile(path)
@@ -198,4 +211,96 @@ func (c *Client) UploadSourceMap(ctx context.Context, name, path string) error {
 	}
 	return c.call(ctx, http.MethodPut, "/v1/symbols/"+url.PathEscape(name), &packed,
 		http.Header{"Content-Type": {"application/json"}, "Content-Encoding": {"gzip"}}, nil)
+}
+
+// UploadSourceMaps sends source maps together in one gzipped tar archive.
+func (c *Client) UploadSourceMaps(ctx context.Context, files []SourceMap) error {
+	var packed bytes.Buffer
+	packer := gzip.NewWriter(&packed)
+	archive := tar.NewWriter(packer)
+	for _, each := range files {
+		if err := writeTarEntry(archive, each.Name, each.Path); err != nil {
+			return err
+		}
+	}
+	if err := archive.Close(); err != nil {
+		return fmt.Errorf("finish source map archive: %w", err)
+	}
+	if err := packer.Close(); err != nil {
+		return fmt.Errorf("pack source map archive: %w", err)
+	}
+	return c.call(ctx, http.MethodPost, "/v1/symbols", &packed,
+		http.Header{"Content-Type": {"application/x-tar"}, "Content-Encoding": {"gzip"}}, nil)
+}
+
+func writeTarEntry(archive *tar.Writer, name, path string) error {
+	file, err := os.Open(path)
+	if err != nil {
+		return fmt.Errorf("read source map %q: %w", path, err)
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return fmt.Errorf("stat source map %q: %w", path, err)
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("source map %q is not a regular file", path)
+	}
+	if err := archive.WriteHeader(&tar.Header{
+		Name:     name,
+		Mode:     ownerOnlyFile,
+		Size:     info.Size(),
+		Typeflag: tar.TypeReg,
+	}); err != nil {
+		return fmt.Errorf("pack source map %q: %w", path, err)
+	}
+	if _, err := io.CopyN(archive, file, info.Size()); err != nil {
+		return fmt.Errorf("pack source map %q: %w", path, err)
+	}
+	return nil
+}
+
+func (c *Client) uploadSourceMapsConcurrently(ctx context.Context, files []SourceMap) error {
+	group, groupCtx := errgroup.WithContext(ctx)
+	group.SetLimit(uploadConcurrency)
+	for _, each := range files {
+		group.Go(func() error {
+			return c.UploadSourceMap(groupCtx, each.Name, each.Path)
+		})
+	}
+	return group.Wait()
+}
+
+func splitSymbolBatches(files []SourceMap) ([][]SourceMap, error) {
+	var batches [][]SourceMap
+	var current []SourceMap
+	var currentBytes int64
+	for _, each := range files {
+		info, err := os.Stat(each.Path)
+		if err != nil {
+			return nil, fmt.Errorf("stat source map %q: %w", each.Path, err)
+		}
+		if !info.Mode().IsRegular() {
+			return nil, fmt.Errorf("source map %q is not a regular file", each.Path)
+		}
+		size := info.Size()
+		if size > maxBatchBytes {
+			if len(current) > 0 {
+				batches = append(batches, current)
+				current, currentBytes = nil, 0
+			}
+			batches = append(batches, []SourceMap{each})
+			continue
+		}
+		if len(current) >= maxBatchFiles || currentBytes+size > maxBatchBytes {
+			batches = append(batches, current)
+			current, currentBytes = nil, 0
+		}
+		current = append(current, each)
+		currentBytes += size
+	}
+	if len(current) > 0 {
+		batches = append(batches, current)
+	}
+	return batches, nil
 }

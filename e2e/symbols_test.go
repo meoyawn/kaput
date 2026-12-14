@@ -1,7 +1,17 @@
 package e2e_test
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
 	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -105,4 +115,206 @@ func TestSourceMaps(t *testing.T) {
 		http.StatusBadRequest)
 	expect(t, "no path in a name", s.do(ci, http.MethodPut, "/v1/symbols/..%2Fx", nil, []byte("{}")).status,
 		http.StatusBadRequest)
+}
+
+type tarEntry struct {
+	name     string
+	body     []byte
+	typeflag byte
+}
+
+func makeTar(t *testing.T, entries []tarEntry, packed bool) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	var gz *gzip.Writer
+	var tw *tar.Writer
+	if packed {
+		gz = gzip.NewWriter(&buf)
+		tw = tar.NewWriter(gz)
+	} else {
+		tw = tar.NewWriter(&buf)
+	}
+	for _, entry := range entries {
+		kind := entry.typeflag
+		if kind == 0 {
+			kind = tar.TypeReg
+		}
+		if err := tw.WriteHeader(&tar.Header{
+			Name: entry.name, Mode: 0o600, Size: int64(len(entry.body)), Typeflag: kind,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if len(entry.body) > 0 {
+			if _, err := tw.Write(entry.body); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if gz != nil {
+		if err := gz.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return buf.Bytes()
+}
+
+// Batch symbol uploads store many source maps in one request, invalidate cached maps on replacement,
+// and reject malformed archives atomically without leaving temporary files behind.
+func TestSourceMapBatch(t *testing.T) {
+	t.Parallel()
+	s := newServer(t)
+	ci := s.newKey("release workflow", "upload")
+	reader := s.newKey("laptop", "issues")
+	sources := []string{"src/app.ts"}
+
+	// Upload 25 source maps in one build command and confirm all are stored and resolvable.
+	const count = 25
+	args := []string{"build", "batch-1", "--platform", "web", "--version", "2.0.0"}
+	for i := range count {
+		file := writeSourceMap(t, "chunk-"+itoa(int64(i))+".js.map", sources, nil, nil, []mapping{
+			{line: 0, column: 10, source: 0, sourceLine: i + 10, sourceColumn: 2, name: -1},
+		})
+		args = append(args, file)
+	}
+	said := s.run(s.as(ci), args...)
+	expectContains(t, "first chunk listed", said, "source map of chunk-0.js")
+	expectContains(t, "last chunk listed", said, "source map of chunk-24.js")
+
+	stored := read[[]struct{ Name string }](s, "/api/symbols")
+	expect(t, "all batch maps stored", len(stored), count)
+
+	// Resolve a frame through chunk-0.js so the resolver caches it, then replace chunk-0.js in a new batch
+	// and verify the cache is invalidated.
+	s.report(object{"platform": "web", "version": "2.0.0", "build": "batch-1", "errors": []object{{
+		"type":  "BatchFirst",
+		"stack": "Error\n    at f (https://shop.test/chunk-0.js:1:11)",
+	}}})
+	firstIssue := read[[]issue](s, "/api/issues?q=BatchFirst")
+	expect(t, "first line resolved", firstIssue[0].Top, "src/app.ts:11")
+
+	updatedA := writeSourceMap(t, "chunk-0.js.map", sources, nil, nil, []mapping{
+		{line: 0, column: 10, source: 0, sourceLine: 99, sourceColumn: 4, name: -1},
+	})
+	updatedB := writeSourceMap(t, "chunk-new.js.map", sources, nil, nil, []mapping{
+		{line: 0, column: 10, source: 0, sourceLine: 42, sourceColumn: 1, name: -1},
+	})
+	s.run(s.as(ci), "build", "batch-2", "--platform", "web", "--version", "2.0.1", updatedA, updatedB)
+	s.report(object{"platform": "web", "version": "2.0.1", "build": "batch-2", "errors": []object{{
+		"type":  "BatchReplaced",
+		"stack": "Error\n    at f (https://shop.test/chunk-0.js:1:11)",
+	}}})
+	replacedIssue := read[[]issue](s, "/api/issues?q=BatchReplaced")
+	expect(t, "replaced map used", replacedIssue[0].Top, "src/app.ts:100")
+
+	// Direct HTTP contract checks: auth, plain tar, validation, and atomic rollback.
+	validRaw, err := os.ReadFile(updatedB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plainTar := makeTar(t, []tarEntry{{name: "plain.js", body: validRaw}}, false)
+	expect(t, "unauthenticated batch refused",
+		s.do("", http.MethodPost, "/v1/symbols", http.Header{"Content-Type": {"application/x-tar"}}, plainTar).status,
+		http.StatusUnauthorized)
+	expect(t, "issues key cannot upload batch",
+		s.do(reader, http.MethodPost, "/v1/symbols", http.Header{"Content-Type": {"application/x-tar"}}, plainTar).status,
+		http.StatusForbidden)
+	expect(t, "uncompressed tar accepted",
+		s.do(ci, http.MethodPost, "/v1/symbols", http.Header{"Content-Type": {"application/x-tar"}}, plainTar).status,
+		http.StatusNoContent)
+
+	badBatches := []struct {
+		name    string
+		entries []tarEntry
+	}{
+		{"empty archive", nil},
+		{"bad map rolls back sibling", []tarEntry{
+			{name: "rollback-ok.js", body: validRaw}, {name: "bad.js", body: []byte("nope")},
+		}},
+		{"path traversal name", []tarEntry{
+			{name: "rollback-path.js", body: validRaw}, {name: "../evil.js", body: validRaw},
+		}},
+		{"duplicate name", []tarEntry{{name: "dup.js", body: validRaw}, {name: "dup.js", body: validRaw}}},
+		{"directory entry", []tarEntry{{name: "dir", typeflag: tar.TypeDir}}},
+	}
+	for _, tc := range badBatches {
+		body := makeTar(t, tc.entries, true)
+		got := s.do(ci, http.MethodPost, "/v1/symbols", http.Header{
+			"Content-Type": {"application/x-tar"}, "Content-Encoding": {"gzip"},
+		}, body)
+		expect(t, tc.name, got.status, http.StatusBadRequest)
+	}
+	expect(t, "corrupt gzip rejected", s.do(ci, http.MethodPost, "/v1/symbols", http.Header{
+		"Content-Type": {"application/x-tar"}, "Content-Encoding": {"gzip"},
+	}, []byte("not gzip")).status, http.StatusBadRequest)
+
+	assertNoLeakedBatchFiles(t, s)
+}
+
+func assertNoLeakedBatchFiles(t *testing.T, s *server) {
+	t.Helper()
+	afterBad := read[[]struct{ Name string }](s, "/api/symbols")
+	for _, sym := range afterBad {
+		if strings.HasPrefix(sym.Name, "rollback-") || sym.Name == "dup.js" {
+			t.Fatalf("rejected batch leaked symbol %q", sym.Name)
+		}
+	}
+	dirEntries, err := os.ReadDir(filepath.Join(s.data, "symbols"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range dirEntries {
+		if strings.HasPrefix(entry.Name(), ".writing-") {
+			t.Fatalf("leftover temporary symbol file %q", entry.Name())
+		}
+	}
+}
+
+// Against an older server without POST /v1/symbols, the CLI falls back to concurrent PUT /v1/symbols/{name}.
+func TestSourceMapBatchFallback(t *testing.T) {
+	t.Parallel()
+	s := newServer(t)
+	ci := s.newKey("release workflow", "upload")
+	sources := []string{"src/app.ts"}
+
+	target, err := url.Parse(s.url())
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy := httputil.NewSingleHostReverseProxy(target)
+	var batchHits atomic.Int32
+	legacy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/v1/symbols" {
+			batchHits.Add(1)
+			http.Error(w, `{"error":"there is nothing here"}`, http.StatusNotFound)
+			return
+		}
+		proxy.ServeHTTP(w, r)
+	}))
+	defer legacy.Close()
+
+	fallbackA := writeSourceMap(t, "legacy-a.js.map", sources, nil, nil, []mapping{
+		{line: 0, column: 5, source: 0, sourceLine: 7, sourceColumn: 1, name: -1},
+	})
+	fallbackB := writeSourceMap(t, "legacy-b.js.map", sources, nil, nil, []mapping{
+		{line: 0, column: 5, source: 0, sourceLine: 8, sourceColumn: 1, name: -1},
+	})
+	fallbackC := writeSourceMap(t, "legacy-c.js.map", sources, nil, nil, []mapping{
+		{line: 0, column: 5, source: 0, sourceLine: 9, sourceColumn: 1, name: -1},
+	})
+	legacyEnv := []string{"KAPUT_URL=" + legacy.URL, "KAPUT_KEY=" + ci}
+	fallbackOut := s.run(legacyEnv, "build", "legacy-1", "--platform", "web", "--version", "2.0.2",
+		fallbackA, fallbackB, fallbackC)
+	expect(t, "tried batch endpoint once", batchHits.Load(), int32(1))
+	expectContains(t, "fallback uploaded a", fallbackOut, "source map of legacy-a.js")
+	expectContains(t, "fallback uploaded c", fallbackOut, "source map of legacy-c.js")
+
+	s.report(object{"platform": "web", "version": "2.0.2", "build": "legacy-1", "errors": []object{{
+		"type":  "LegacyFallback",
+		"stack": "Error\n    at f (https://shop.test/legacy-b.js:1:6)",
+	}}})
+	legacyIssue := read[[]issue](s, "/api/issues?q=LegacyFallback")
+	expect(t, "fallback map resolves", legacyIssue[0].Top, "src/app.ts:9")
 }

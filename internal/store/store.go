@@ -20,12 +20,11 @@ import (
 )
 
 const (
-	ownerOnly     = 0o700
-	ownerOnlyFile = 0o600
-	secretBytes   = 32
-	fileName      = "kaput.sqlite"
-	symbolsPath   = "symbols"
-	sessionLife   = 30 * 24 * time.Hour
+	ownerOnly   = 0o700
+	secretBytes = 32
+	fileName    = "kaput.sqlite"
+	symbolsPath = "symbols"
+	sessionLife = 30 * 24 * time.Hour
 )
 
 //go:embed schema.sql

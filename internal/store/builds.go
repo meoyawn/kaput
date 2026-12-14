@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -106,33 +107,142 @@ type Symbol struct {
 // KindSourceMap is a source map, of JavaScript or of WebAssembly.
 const KindSourceMap = "sourcemap"
 
-// SaveSymbol keeps a file under the name of what it describes, replacing the one before.
-func (s *Store) SaveSymbol(ctx context.Context, name, kind string, content []byte) error {
-	sum := sha256.Sum256(content)
-	sumText := hex.EncodeToString(sum[:])
-	path := filepath.Join(s.directory, symbolsPath, sumText)
-	if err := os.WriteFile(path+".writing", content, ownerOnlyFile); err != nil {
-		return fmt.Errorf("write symbol %q: %w", name, err)
+type stagedSymbol struct {
+	name     string
+	kind     string
+	digest   string
+	size     int64
+	tempPath string
+}
+
+// SymbolBatch stages symbol files on disk as they arrive and commits them all in one transaction.
+type SymbolBatch struct {
+	store     *Store
+	items     []stagedSymbol
+	committed bool
+}
+
+// NewSymbolBatch starts staging a batch of symbols. Defer Discard so temporary files are removed on error.
+func (s *Store) NewSymbolBatch() *SymbolBatch { return &SymbolBatch{store: s} }
+
+// Add stages one symbol's bytes in a temporary file for later commit.
+func (b *SymbolBatch) Add(name, kind string, content []byte) error {
+	sumText, tempPath, err := b.store.writeTempSymbol(name, content)
+	if err != nil {
+		return err
 	}
-	if err := os.Rename(path+".writing", path); err != nil {
-		return fmt.Errorf("name symbol %q: %w", name, err)
+	b.items = append(b.items, stagedSymbol{
+		name: name, kind: kind, digest: sumText, size: int64(len(content)), tempPath: tempPath,
+	})
+	return nil
+}
+
+// Discard removes any staged temporary files that were not committed.
+func (b *SymbolBatch) Discard() {
+	if b.committed {
+		return
 	}
-	var before string
-	err := s.db.QueryRowContext(ctx, "SELECT digest FROM symbols WHERE name IS ?", name).Scan(&before)
-	if err != nil && !errors.Is(missing(err), ErrNotFound) {
-		return fmt.Errorf("look for symbol %q: %w", name, err)
+	for i := range b.items {
+		if b.items[i].tempPath != "" {
+			_ = os.Remove(b.items[i].tempPath)
+			b.items[i].tempPath = ""
+		}
 	}
-	if _, err := s.db.ExecContext(ctx, `
-		INSERT INTO symbols VALUES (?, ?, ?, ?, ?)
-		ON CONFLICT (name) DO UPDATE SET kind = excluded.kind, digest = excluded.digest, size = excluded.size,
-			created = excluded.created`,
-		name, kind, sumText, len(content), s.now().Unix()); err != nil {
-		return fmt.Errorf("save symbol %q: %w", name, err)
+}
+
+// Commit records every staged symbol in one SQLite transaction and moves its file into place.
+func (b *SymbolBatch) Commit(ctx context.Context) error {
+	if len(b.items) == 0 {
+		b.committed = true
+		return nil
 	}
-	if before != "" && before != sumText {
-		return s.dropUnused(ctx, before)
+	var replaced []string
+	now := b.store.now().Unix()
+	err := b.store.transact(ctx, func(tx *sql.Tx) error {
+		var err error
+		replaced, err = b.upsertRows(ctx, tx, now)
+		if err != nil {
+			return err
+		}
+		return b.publishFiles()
+	})
+	if err != nil {
+		return err
+	}
+	b.committed = true
+	for _, old := range replaced {
+		if err := b.store.dropUnused(ctx, old); err != nil {
+			return err
+		}
 	}
 	return nil
+}
+
+func (b *SymbolBatch) upsertRows(ctx context.Context, tx *sql.Tx, now int64) ([]string, error) {
+	seen := map[string]bool{}
+	var replaced []string
+	for i := range b.items {
+		item := &b.items[i]
+		var before string
+		err := tx.QueryRowContext(ctx, "SELECT digest FROM symbols WHERE name IS ?", item.name).Scan(&before)
+		if err != nil && !errors.Is(missing(err), ErrNotFound) {
+			return nil, fmt.Errorf("look for symbol %q: %w", item.name, err)
+		}
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO symbols VALUES (?, ?, ?, ?, ?)
+			ON CONFLICT (name) DO UPDATE SET kind = excluded.kind, digest = excluded.digest, size = excluded.size,
+				created = excluded.created`,
+			item.name, item.kind, item.digest, item.size, now); err != nil {
+			return nil, fmt.Errorf("save symbol %q: %w", item.name, err)
+		}
+		if before != "" && before != item.digest && !seen[before] {
+			seen[before] = true
+			replaced = append(replaced, before)
+		}
+	}
+	return replaced, nil
+}
+
+func (b *SymbolBatch) publishFiles() error {
+	for i := range b.items {
+		item := &b.items[i]
+		final := filepath.Join(b.store.directory, symbolsPath, item.digest)
+		if err := os.Rename(item.tempPath, final); err != nil {
+			return fmt.Errorf("name symbol %q: %w", item.name, err)
+		}
+		item.tempPath = ""
+	}
+	return nil
+}
+
+func (s *Store) writeTempSymbol(name string, content []byte) (string, string, error) {
+	sum := sha256.Sum256(content)
+	sumText := hex.EncodeToString(sum[:])
+	file, err := os.CreateTemp(filepath.Join(s.directory, symbolsPath), ".writing-*")
+	if err != nil {
+		return "", "", fmt.Errorf("create symbol %q: %w", name, err)
+	}
+	tempPath := file.Name()
+	if _, err := file.Write(content); err != nil {
+		_ = file.Close()
+		_ = os.Remove(tempPath)
+		return "", "", fmt.Errorf("write symbol %q: %w", name, err)
+	}
+	if err := file.Close(); err != nil {
+		_ = os.Remove(tempPath)
+		return "", "", fmt.Errorf("close symbol %q: %w", name, err)
+	}
+	return sumText, tempPath, nil
+}
+
+// SaveSymbol keeps a file under the name of what it describes, replacing the one before.
+func (s *Store) SaveSymbol(ctx context.Context, name, kind string, content []byte) error {
+	batch := s.NewSymbolBatch()
+	defer batch.Discard()
+	if err := batch.Add(name, kind, content); err != nil {
+		return err
+	}
+	return batch.Commit(ctx)
 }
 
 func (s *Store) dropUnused(ctx context.Context, sum string) error {

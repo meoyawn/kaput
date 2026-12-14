@@ -74,6 +74,36 @@ paths:
           $ref: "#/components/responses/Refused"
         "403":
           $ref: "#/components/responses/Refused"
+  /v1/symbols:
+    post:
+      operationId: saveSymbols
+      tags: [upload]
+      summary: Source maps of built files, in one archive
+      description: >-
+        The body is a tar archive of source maps, as it is or packed (`Content-Encoding: gzip`), up
+        to 256 MiB as sent and 512 MiB unpacked (at most 2000 source maps). Each regular file's name
+        is the built file's name as frames have it, such as `main.dart.64fe297f.js`, and replaces
+        any earlier map of that name. All maps in the archive are checked before any are saved.
+      security:
+        - key: []
+      requestBody:
+        required: true
+        content:
+          application/x-tar:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "204":
+          description: Kept, in place of any maps of those names before.
+        "400":
+          $ref: "#/components/responses/Refused"
+        "401":
+          $ref: "#/components/responses/Refused"
+        "403":
+          $ref: "#/components/responses/Refused"
+        "413":
+          $ref: "#/components/responses/Refused"
   /v1/symbols/{name}:
     put:
       operationId: saveSymbol

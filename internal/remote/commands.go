@@ -376,17 +376,52 @@ func (c *Client) SaveBuild(ctx context.Context, build *NewBuild, output io.Write
 		return err
 	}
 	fmt.Fprintf(output, "build %s\n", build.ID)
-	for _, each := range build.Maps {
+	items := parseSourceMaps(build.Maps)
+	batches, err := splitSymbolBatches(items)
+	if err != nil {
+		return err
+	}
+	batchUnsupported := false
+	for _, batch := range batches {
+		if err := c.uploadBatch(ctx, batch, &batchUnsupported); err != nil {
+			return err
+		}
+		for _, each := range batch {
+			fmt.Fprintf(output, "source map of %s\n", each.Name)
+		}
+	}
+	return nil
+}
+
+func parseSourceMaps(specs []string) []SourceMap {
+	items := make([]SourceMap, 0, len(specs))
+	for _, each := range specs {
 		path, name, named := strings.Cut(each, "=")
 		if !named {
 			name = strings.TrimSuffix(filepath.Base(path), ".map")
 		}
-		if err := c.UploadSourceMap(ctx, name, path); err != nil {
+		items = append(items, SourceMap{Name: name, Path: path})
+	}
+	return items
+}
+
+func (c *Client) uploadBatch(ctx context.Context, batch []SourceMap, batchUnsupported *bool) error {
+	if len(batch) == 1 {
+		return c.UploadSourceMap(ctx, batch[0].Name, batch[0].Path)
+	}
+	if !*batchUnsupported {
+		err := c.UploadSourceMaps(ctx, batch)
+		if err == nil {
+			return nil
+		}
+		var rejected *refused
+		if !errors.As(err, &rejected) ||
+			(rejected.Status != http.StatusNotFound && rejected.Status != http.StatusMethodNotAllowed) {
 			return err
 		}
-		fmt.Fprintf(output, "source map of %s\n", name)
+		*batchUnsupported = true
 	}
-	return nil
+	return c.uploadSourceMapsConcurrently(ctx, batch)
 }
 
 // Query prints what read-only SQL answers: a table, or the server's JSON.

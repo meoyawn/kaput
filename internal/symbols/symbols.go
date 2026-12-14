@@ -44,17 +44,26 @@ type Resolver struct {
 // NewResolver reads maps from files as frames need them.
 func NewResolver(files Files) *Resolver { return &Resolver{files: files, absent: map[string]bool{}} }
 
-// Forget drops what is known of a name, when its map is uploaded or replaced.
-func (r *Resolver) Forget(name string) {
+// Forget drops what is known of each name, when its map is uploaded or replaced.
+func (r *Resolver) Forget(names ...string) {
+	if len(names) == 0 {
+		return
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	delete(r.absent, name)
-	for i, each := range r.tables {
-		if each.name == name {
-			r.tables = append(r.tables[:i], r.tables[i+1:]...)
-			return
+	drop := make(map[string]bool, len(names))
+	for _, name := range names {
+		delete(r.absent, name)
+		drop[name] = true
+	}
+	keptTables := r.tables[:0]
+	for _, each := range r.tables {
+		if !drop[each.name] {
+			keptTables = append(keptTables, each)
 		}
 	}
+	clear(r.tables[len(keptTables):])
+	r.tables = keptTables
 }
 
 // Resolve makes frames readable in place, and returns the type's name as the source has it.
