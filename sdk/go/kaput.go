@@ -114,7 +114,8 @@ type Details struct {
 }
 
 // Kaput sends errors to a kaput server: the same one many times as one with a count, and not more often than
-// [Options.Apart]. Its methods are safe to call from many goroutines, and never fail: what can't go is dropped.
+// [Options.Apart]. Its methods are safe to call from many goroutines, and never fail: what can't go is dropped. A nil
+// *Kaput reports nothing, for a program that reports only when it is set up to.
 type Kaput struct {
 	endpoint    string
 	base        openapi.Report
@@ -132,8 +133,11 @@ type Kaput struct {
 	timer   *time.Timer
 	sent    time.Time
 	closed  bool
-	// sending counts the reports on their way, which Close waits for.
+	// sending counts the reports on their way, which Shutdown waits for.
 	sending sync.WaitGroup
+	// stopping is what reports on their way are sent under; abort ends them.
+	stopping context.Context //nolint:containedctx // Reports on their way outlive what queued them; Shutdown ends them.
+	abort    context.CancelFunc
 }
 
 // New makes a Kaput that sends to the server at its origin, such as https://errors.example.com.
@@ -150,7 +154,12 @@ func New(server *url.URL, options Options) *Kaput {
 	}
 	if k.client == nil {
 		k.client = &http.Client{Timeout: sendTimeout}
+		// Its own connections, for Shutdown to close.
+		if transport, ok := http.DefaultTransport.(*http.Transport); ok {
+			k.client.Transport = transport.Clone()
+		}
 	}
+	k.stopping, k.abort = context.WithCancel(context.Background())
 	if k.allowed == nil {
 		k.allowed = func() bool { return true }
 	}
@@ -186,6 +195,9 @@ func New(server *url.URL, options Options) *Kaput {
 
 // Report files an error, with what details says of it. A nil error is reported only when details name its type.
 func (k *Kaput) Report(err error, details Details) {
+	if k == nil {
+		return
+	}
 	errorType, said := k.describe(err, details)
 	if errorType == "" {
 		return
@@ -269,7 +281,7 @@ func (k *Kaput) schedule() {
 		k.lock.Lock()
 		k.timer = nil
 		k.lock.Unlock()
-		k.send(context.Background())
+		k.send(k.stopping)
 	})
 }
 
@@ -338,6 +350,9 @@ func (k *Kaput) postReport(ctx context.Context, report openapi.Report) {
 
 // Flush sends everything that waits, now, in as many reports as it takes, until ctx is done.
 func (k *Kaput) Flush(ctx context.Context) {
+	if k == nil {
+		return
+	}
 	k.lock.Lock()
 	k.stopTimer()
 	k.lock.Unlock()
@@ -350,16 +365,37 @@ func (k *Kaput) Flush(ctx context.Context) {
 	}
 }
 
-// Close sends everything that waits and stops: what is reported afterwards is dropped.
-func (k *Kaput) Close() {
-	ctx, cancel := context.WithTimeout(context.Background(), sendTimeout)
-	defer cancel()
+// Shutdown sends everything that waits and stops, giving up on what has not gone once ctx is done: so a program
+// that quits never waits on a server it can't reach for longer than it chose. What is reported afterwards is dropped.
+// Nothing of the Kaput runs once it returns.
+func (k *Kaput) Shutdown(ctx context.Context) {
+	if k == nil {
+		return
+	}
 	k.Flush(ctx)
 	k.lock.Lock()
 	k.closed = true
 	k.stopTimer()
 	k.lock.Unlock()
-	k.sending.Wait()
+	sent := make(chan struct{})
+	go func() {
+		k.sending.Wait()
+		close(sent)
+	}()
+	select {
+	case <-sent:
+	case <-ctx.Done():
+	}
+	k.abort()
+	<-sent
+	k.client.CloseIdleConnections()
+}
+
+// Close is Shutdown, giving up after 30 seconds.
+func (k *Kaput) Close() {
+	ctx, cancel := context.WithTimeout(context.Background(), sendTimeout)
+	defer cancel()
+	k.Shutdown(ctx)
 }
 
 // stopTimer cancels the scheduled send, unless it has started. The lock is held.

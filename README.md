@@ -125,7 +125,8 @@ reporter.Report(fmt.Errorf("%v", recovered), kaput.Details{Type: "panic", Unhand
 ```
 
 Messages keep their first line, with the home folder written as `~`. Pass `Allowed` to gate reporting and `Scrub`
-to strip more.
+to strip more. An app that quits calls `reporter.Shutdown(ctx)` to stop sending at a deadline of its choosing, so it
+never waits on a server it can't reach; a nil `*kaput.Kaput` reports nothing.
 
 ## Builds & source maps
 

@@ -3,7 +3,6 @@ package kaput
 import (
 	"bufio"
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -36,6 +35,9 @@ type crashRun struct {
 // reaches the server the next time the program starts. It takes over the process's one crash output
 // (runtime/debug.SetCrashOutput); the runtime still prints to standard error as well.
 func (k *Kaput) CrashOutput(path string) error {
+	if k == nil {
+		return nil
+	}
 	last, err := readCrash(path)
 	if err != nil {
 		return err
@@ -148,6 +150,6 @@ func (k *Kaput) sendCrash(report openapi.Report) {
 	k.sending.Add(1)
 	go func() {
 		defer k.sending.Done()
-		k.postReport(context.Background(), sent)
+		k.postReport(k.stopping, sent)
 	}()
 }

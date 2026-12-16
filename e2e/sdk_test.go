@@ -2,11 +2,13 @@ package e2e_test
 
 import (
 	"context"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // example runs one of the SDKs' example programs, which runs into an error and reports it to the server.
@@ -157,4 +159,53 @@ func TestGoSDK(t *testing.T) {
 	expect(t, "crash build", one.Reports[0].Build, "abc1234")
 	expect(t, "crash handled", one.Reports[0].Handled, false)
 	expect(t, "crash platform", one.Reports[0].Platform, "linux")
+}
+
+// A Go program that quits stops sending at the deadline it gave, even to a server that takes its reports and never
+// answers: a crash of the last run on its way, and the errors that wait.
+func TestGoSDKShutdownGivesUp(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("go is not installed")
+	}
+	silent, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = silent.Close() })
+	go func() {
+		var held []net.Conn
+		defer func() {
+			for _, each := range held {
+				_ = each.Close()
+			}
+		}()
+		for {
+			connection, err := silent.Accept()
+			if err != nil {
+				return
+			}
+			held = append(held, connection)
+		}
+	}()
+	program := filepath.Join(t.TempDir(), "example")
+	build := exec.CommandContext(context.Background(), "go", "build", "-o", program, "./example")
+	build.Dir = "../sdk/go"
+	if output, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build the Go example: %v\n%s", err, output)
+	}
+	server := "http://" + silent.Addr().String()
+	crash := filepath.Join(t.TempDir(), "crash.log")
+	if err := exec.CommandContext(context.Background(), program, "-crash", crash, "-die", server).Run(); err == nil {
+		t.Fatal("the Go example lived through its panic")
+	}
+	started := time.Now()
+	output, err := exec.CommandContext(t.Context(), program, "-crash", crash, "-shutdown", "300ms", server).
+		CombinedOutput()
+	if err != nil {
+		t.Fatalf("the Go example: %v\n%s", err, output)
+	}
+	if took := time.Since(started); took > 3*time.Second {
+		t.Fatalf("quitting took %v against a server that never answers", took)
+	}
 }
