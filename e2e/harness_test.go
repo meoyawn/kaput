@@ -54,13 +54,23 @@ type server struct {
 	owner string
 	// home is where a command line run by this test keeps its settings.
 	home string
+	// client reaches the server where it listens.
+	client *http.Client
 }
 
 func newServer(t *testing.T) *server {
 	t.Helper()
-	s := &server{t: t, data: t.TempDir(), home: t.TempDir()}
-	process := exec.CommandContext(context.Background(), binary, "serve", "--data", s.data,
-		"--base", "http://kaput.test", "--listen", "127.0.0.1:0", "--trust-proxy")
+	s := &server{t: t, data: t.TempDir(), home: t.TempDir(), client: &http.Client{}}
+	s.address = s.start(exec.CommandContext(context.Background(), binary, "serve", "--data", s.data,
+		"--base", "http://kaput.test", "--listen", "127.0.0.1:0", "--trust-proxy"))
+	s.signIn()
+	return s
+}
+
+// start runs the server's process and waits for it to say where it listens.
+func (s *server) start(process *exec.Cmd) string {
+	t := s.t
+	t.Helper()
 	logs, err := process.StderrPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -88,15 +98,21 @@ func newServer(t *testing.T) *server {
 		}
 	}()
 	select {
-	case s.address = <-found:
+	case address := <-found:
+		return address
 	case <-time.After(startTimeout):
 		t.Fatal("the server did not start")
+		return ""
 	}
+}
+
+// signIn signs the owner in with a new owner key.
+func (s *server) signIn() {
+	s.t.Helper()
 	key := s.run(nil, "owner", "--data", s.data)
 	signedIn := s.do("", http.MethodPost, "/api/sign-in", nil, object{"key": key})
-	expect(t, "owner signs in", signedIn.status, http.StatusOK)
+	expect(s.t, "owner signs in", signedIn.status, http.StatusOK)
 	s.owner = strings.Split(signedIn.header.Get("Set-Cookie"), ";")[0]
-	return s
 }
 
 func (s *server) url() string { return "http://" + s.address }
@@ -155,7 +171,7 @@ func (s *server) do(credential, method, path string, header http.Header, body an
 	case credential != "":
 		request.Header.Set("Authorization", "Bearer "+credential)
 	}
-	response, err := (&http.Client{}).Do(request)
+	response, err := s.client.Do(request)
 	if err != nil {
 		s.t.Fatal(err)
 	}

@@ -609,7 +609,7 @@ components:
         stack:
           type: string
           maxLength: 16000
-          description: The stack as the runtime prints it; Dart's, V8's, Firefox's and Safari's are read.
+          description: The stack as the runtime prints it; Dart's, V8's, Firefox's, Safari's and Go's are read.
         handled:
           type: boolean
           default: true

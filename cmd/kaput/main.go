@@ -31,6 +31,7 @@ const usage = `kaput is a single-binary crash reporting and error tracking serve
 
 On the server:
   kaput serve   --data DIR --base URL [--listen ADDR] [--trust-proxy]
+                                    takes the socket systemd passes in place of ADDR (socket activation)
   kaput owner   --data DIR          print a new owner key, which signs in to the dashboard
 
 Anywhere, as yourself:
@@ -302,12 +303,43 @@ func serve(ctx context.Context, given *flags) error {
 	if err != nil {
 		return err
 	}
-	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", given.listen)
+	listener, err := listen(ctx, given.listen)
 	if err != nil {
-		return errors.Join(fmt.Errorf("listen on %q: %w", given.listen, err), running.Close())
+		return errors.Join(err, running.Close())
 	}
 	log.InfoContext(ctx, "listening", "address", listener.Addr().String(), "version", version)
 	return errors.Join(attend(ctx, running, listener, log), running.Close())
+}
+
+// systemdSocket is the first file descriptor systemd passes a socket-activated service (SD_LISTEN_FDS_START).
+const systemdSocket = 3
+
+// listen takes the one socket systemd passed this process, when it was started by socket activation, so that a server
+// in a namespace with no network of its own takes requests on a Unix socket only its proxy may connect to. Otherwise
+// it listens on the TCP address given.
+func listen(ctx context.Context, address string) (net.Listener, error) {
+	if os.Getenv("LISTEN_PID") != strconv.Itoa(os.Getpid()) {
+		listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", address)
+		if err != nil {
+			return nil, fmt.Errorf("listen on %q: %w", address, err)
+		}
+		return listener, nil
+	}
+	if given := os.Getenv("LISTEN_FDS"); given != "1" {
+		return nil, fmt.Errorf("systemd passed %q sockets, and kaput takes one", given)
+	}
+	for _, name := range []string{"LISTEN_PID", "LISTEN_FDS", "LISTEN_FDNAMES"} {
+		if err := os.Unsetenv(name); err != nil {
+			return nil, err
+		}
+	}
+	file := os.NewFile(systemdSocket, "systemd socket")
+	defer file.Close()
+	listener, err := net.FileListener(file)
+	if err != nil {
+		return nil, fmt.Errorf("take the socket systemd passed: %w", err)
+	}
+	return listener, nil
 }
 
 // attend serves until the context ends, then lets the requests in flight finish.

@@ -2,7 +2,7 @@
 
 Single-binary crash reporting and error tracking server.
 
-One static Go binary, one SQLite database, zero external dependencies. Includes a web dashboard, CLI, source map symbolication, and privacy-first SDKs for Dart/Flutter and JavaScript.
+One static Go binary, one SQLite database, zero external dependencies. Includes a web dashboard, CLI, source map symbolication, and privacy-first SDKs for Dart/Flutter, JavaScript, and Go.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/dashboard-dark.png">
@@ -37,6 +37,8 @@ kaput owner --data /var/lib/kaput
 ```
 
 - Listens on `127.0.0.1:8791` (`--listen` to override); put a TLS reverse proxy in front.
+- Under systemd socket activation it takes the socket it is passed instead, such as a Unix socket only the proxy may
+  connect to, so the service can run with `PrivateNetwork=yes`.
 - `kaput owner` prints the dashboard sign-in key; re-running rotates it and signs out browsers.
 - `--trust-proxy` reads caller IPs from `X-Forwarded-For` for rate limiting only (never stored).
 - Nightly and on `SIGUSR1`, writes `kaput.backup.sqlite` beside the live DB (back up that file, plus `symbols/`).
@@ -98,6 +100,32 @@ tracker.report(error, "basket: adding")
 ```
 
 For server runtimes (Bun, Node, Cloudflare Workers), pass `source`, `platform`, `system`, `uncaught: false`, and optionally a custom `fetch`.
+
+### Go
+
+```sh
+go get github.com/meoyawn/kaput/sdk/go
+```
+
+```go
+import kaput "github.com/meoyawn/kaput/sdk/go"
+
+server, _ := url.Parse("https://errors.example.com")
+reporter := kaput.New(server, kaput.Options{Version: "2.4.1", Build: commit})
+defer reporter.Close()
+
+// Fatal panics and runtime errors in any goroutine, reported on the next start under the version that crashed:
+_ = reporter.CrashOutput(filepath.Join(dataDir, "crash.log"))
+
+// Errors, filed by their Go type (under fmt.Errorf's wrapping) and place:
+reporter.Report(err, kaput.Details{Place: "checkout: paying"})
+
+// A recovered panic, filed by where it panicked:
+reporter.Report(fmt.Errorf("%v", recovered), kaput.Details{Type: "panic", Unhandled: true, Stack: debug.Stack()})
+```
+
+Messages keep their first line, with the home folder written as `~`. Pass `Allowed` to gate reporting and `Scrub`
+to strip more.
 
 ## Builds & source maps
 

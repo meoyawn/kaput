@@ -4,6 +4,7 @@ fileGroups:
   go:
     - go.mod
     - go.sum
+    - sdk/go/go.mod
     - '**/*.go'
     - '**/*.sql'
   web:
@@ -27,10 +28,10 @@ fileGroups:
 tasks:
   codegen:
     description: >-
-      Generate the wire types of the dashboard and both SDKs from api/openapi.yaml with oasmith. The
+      Generate the wire types of the dashboard and the SDKs from api/openapi.yaml with oasmith. The
       SDKs' are committed, since a program takes an SDK straight from this repository; the dashboard's are not.
     inputs: ['@group(api)']
-    outputs: [web/src/gen/**/*, sdk/browser/src/gen/**/*, sdk/dart/lib/src/gen/**/*]
+    outputs: [web/src/gen/**/*, sdk/browser/src/gen/**/*, sdk/dart/lib/src/gen/**/*, sdk/go/internal/openapi/**/*]
     script: |-
       set -euo pipefail
       for out in web/src/gen sdk/browser/src/gen; do
@@ -39,6 +40,8 @@ tasks:
       done
       rm -rf sdk/dart/lib/src/gen
       oasmith --openapi api/openapi.yaml --mode types --lang dart --out sdk/dart/lib/src/gen
+      rm -rf sdk/go/internal/openapi
+      oasmith --openapi api/openapi.yaml --mode types --lang go --out sdk/go/internal/openapi
     options:
       cache: true
   web-install:
@@ -80,12 +83,12 @@ tasks:
     options:
       cache: true
   dart-check:
-    description: Analyze the Dart SDK, and see that both SDKs' committed wire types are the contract's.
+    description: Analyze the Dart SDK, and see that the SDKs' committed wire types are the contract's.
     deps: [~:codegen]
-    inputs: ['@group(dart)', '@group(api)']
+    inputs: ['@group(dart)', '@group(api)', 'sdk/go/internal/openapi/**/*']
     script: |-
       set -euo pipefail
-      git diff --exit-code -- sdk/dart/lib/src/gen sdk/browser/src/gen
+      git diff --exit-code -- sdk/dart/lib/src/gen sdk/browser/src/gen sdk/go/internal/openapi
       cd sdk/dart && dart pub get && dart analyze --fatal-infos
     options:
       cache: true
@@ -96,6 +99,8 @@ tasks:
       set -euo pipefail
       golangci-lint fmt
       golangci-lint run ./...
+      # The Go SDK's module holds no SQL and no ruleguard DSL to read ruleguard.go's rule with.
+      cd sdk/go && golangci-lint fmt && golangci-lint run --disable gocritic ./...
     options:
       cache: true
   e2e:

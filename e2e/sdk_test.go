@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -104,4 +105,56 @@ func TestBrowserSDK(t *testing.T) {
 	expect(t, "backend system", backendDetail.Reports[0].System, "Node")
 	expect(t, "backend handled", backendDetail.Reports[0].Handled, false)
 	expect(t, "backend context state", backendDetail.Reports[0].Context["state"], "blocked")
+}
+
+// The Go SDK files an error by its type and place, with the home folder cut out of its message; a recovered panic by
+// where it panicked, past the frames that recovered it; and a crash in a goroutine, which the runtime kept, the next
+// time the program runs, under the version that crashed.
+func TestGoSDK(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("go is not installed")
+	}
+	s := newServer(t)
+	program := filepath.Join(t.TempDir(), "example")
+	build := exec.CommandContext(context.Background(), "go", "build", "-o", program, "./example")
+	build.Dir = "../sdk/go"
+	if output, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build the Go example: %v\n%s", err, output)
+	}
+	crash := filepath.Join(t.TempDir(), "crash.log")
+	if err := exec.CommandContext(context.Background(), program, "-crash", crash, "-die", s.url()).Run(); err == nil {
+		t.Fatal("the Go example lived through its panic")
+	}
+	if output, err := exec.CommandContext(context.Background(), program, "-crash", crash, s.url()).
+		CombinedOutput(); err != nil {
+		t.Fatalf("the Go example: %v\n%s", err, output)
+	}
+
+	byType := map[string]issue{}
+	for _, each := range read[[]issue](s, "/api/issues") {
+		byType[each.Type] = each
+	}
+	expect(t, "issues", len(byType), 3)
+
+	missing := byType["fs.PathError"]
+	expect(t, "place", missing.Place, "basket: loading")
+	expect(t, "times", missing.Count, 3)
+	expect(t, "message", missing.Message, "load basket: open ~/kaput-example/basket.json: no such file or directory")
+
+	panicked := byType["panic"]
+	expect(t, "panic message", panicked.Message, "the basket is empty")
+	if !strings.HasPrefix(panicked.Top, "main.checkout (") || !strings.Contains(panicked.Top, "example/main.go:") {
+		t.Fatalf("panic's top frame: %q", panicked.Top)
+	}
+
+	crashed := byType["runtime.Error"]
+	expect(t, "crash kind", crashed.Kind, "crash")
+	expect(t, "crash message", crashed.Message, "index out of range [3] with length 0")
+	expectContains(t, "crash's top frame", crashed.Top, "main.total (")
+	one := read[detail](s, "/api/issues/"+itoa(crashed.ID))
+	expect(t, "crash version", one.Reports[0].Version, "1.2.3")
+	expect(t, "crash build", one.Reports[0].Build, "abc1234")
+	expect(t, "crash handled", one.Reports[0].Handled, false)
+	expect(t, "crash platform", one.Reports[0].Platform, "linux")
 }

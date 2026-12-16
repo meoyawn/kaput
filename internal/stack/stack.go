@@ -1,4 +1,4 @@
-// Package stack reads the stack traces Dart and browsers print, and tells one fault from another.
+// Package stack reads the stack traces Dart, browsers and Go print, and tells one fault from another.
 package stack
 
 import (
@@ -74,6 +74,9 @@ func Classify(frames []Frame, roots map[string]string) {
 }
 
 func (f *Frame) inLibrary() bool {
+	if strings.HasSuffix(f.File, ".go") || strings.HasSuffix(f.File, ".s") {
+		return f.inGoLibrary()
+	}
 	for _, prefix := range []string{
 		"dart:", "org-dartlang-sdk:", "package:flutter/", "package:flutter_", "package:logging/",
 		"package:kaput/", "package:stack_trace/", "node:", "bun:",
@@ -86,17 +89,44 @@ func (f *Frame) inLibrary() bool {
 		strings.Contains(f.File, "/.pub-cache/") || strings.Contains(f.File, "/node_modules/")
 }
 
+// inGoLibrary says whether a Go frame is in the standard library, in a module the program depends on (whose files
+// keep their version, as in github.com/shop/money@v1.2.0/round.go), or in kaput's SDK. A program's own packages are
+// its main package and those whose path starts with a domain.
+func (f *Frame) inGoLibrary() bool {
+	if strings.Contains(f.File, "@v") {
+		return true
+	}
+	name, _, _ := strings.Cut(f.Function, "[")
+	slash := strings.LastIndex(name, "/")
+	dot := strings.Index(name[slash+1:], ".")
+	if dot < 0 {
+		// The runtime's own frames, such as panic.
+		return true
+	}
+	pkg := name[:slash+1+dot]
+	if pkg == "github.com/meoyawn/kaput" || strings.HasPrefix(pkg, "github.com/meoyawn/kaput/") {
+		return true
+	}
+	first, _, _ := strings.Cut(pkg, "/")
+	return pkg != "main" && !strings.Contains(first, ".")
+}
+
 var (
 	// #0      Basket.pay (package:shop/basket.dart:88:15).
 	dartFrame = regexp.MustCompile(`^#\d+\s+(.*?) \((.+?)\)$`)
+	// Where a Go frame is, on the line under its function: a tab, then /src/shop/basket.go:88 +0x1d.
+	goPosition = regexp.MustCompile(`^\t(.+):(\d+)(?: \+0x[0-9a-fA-F]+)?$`)
 	// file:line:column or file:line.
 	position = regexp.MustCompile(`^(.*?):(\d+)(?::(\d+))?$`)
 	// https://host/main.dart.64fe.wasm:wasm-function[1518]:0x17b311.
 	wasmPosition = regexp.MustCompile(`^(.*):wasm-function\[\d+\]:0x([0-9a-fA-F]+)$`)
 )
 
-// Parse reads the frames of a stack as text: Dart's, V8's, Firefox's or Safari's.
+// Parse reads the frames of a stack as text: Dart's, V8's, Firefox's, Safari's or Go's.
 func Parse(text string) []Frame {
+	if frames := parseGo(text); len(frames) > 0 {
+		return frames
+	}
 	frames := []Frame{}
 	for line := range strings.SplitSeq(text, "\n") {
 		line = strings.TrimSpace(line)
@@ -110,6 +140,45 @@ func Parse(text string) []Frame {
 		}
 	}
 	return frames
+}
+
+// parseGo reads a stack as Go prints it: each frame's function, and under it, after a tab, its file and line. Frames
+// above a panic are those of whoever recovered it, so the frames start under it, where the program panicked.
+func parseGo(text string) []Frame {
+	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
+	frames := []Frame{}
+	for i := 0; i+1 < len(lines); i++ {
+		found := goPosition.FindStringSubmatch(lines[i+1])
+		if found == nil || lines[i] == "" || strings.HasPrefix(lines[i], "\t") {
+			continue
+		}
+		function, ok := goFunction(lines[i])
+		if !ok {
+			continue
+		}
+		i++
+		if function == "panic" || function == "runtime.gopanic" {
+			frames = frames[:0]
+			continue
+		}
+		line, _ := strconv.Atoi(found[2])
+		frames = append(frames, Frame{Function: function, File: found[1], Line: line})
+	}
+	return frames[:min(len(frames), maxFrames)]
+}
+
+// goFunction is a Go frame's function without its arguments: main.(*Basket).pay of "main.(*Basket).pay(0xc000010000)",
+// and main.main of the statement that started a goroutine, "created by main.main in goroutine 1".
+func goFunction(line string) (string, bool) {
+	if started, ok := strings.CutPrefix(line, "created by "); ok {
+		function, _, _ := strings.Cut(started, " in goroutine ")
+		return function, function != ""
+	}
+	open := strings.LastIndex(line, "(")
+	if open <= 0 || !strings.HasSuffix(line, ")") {
+		return "", false
+	}
+	return line[:open], true
 }
 
 func parseLine(line string) (Frame, bool) {
